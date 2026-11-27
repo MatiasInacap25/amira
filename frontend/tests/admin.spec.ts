@@ -32,8 +32,41 @@ test("audit filters reach the backend and results link to their entity", async (
   await page.getByLabel("Acción").fill("rating.hide");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect(page).toHaveURL(/action=rating.hide/);
-  await expect(page.getByRole("cell", { name: "rating.hide" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "rating.hide", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "rating: rating-1" })).toHaveAttribute("href", "/admin/valoraciones?detail=rating-1");
+});
+
+test("row actions float above the table and restore keyboard focus", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await login(context, true);
+  await page.goto("/admin/pagos");
+  const row = page.getByRole("row").nth(1);
+  const trigger = row.getByRole("button", { name: /^Acciones:/ });
+  const menu = page.getByRole("menu");
+  const details = menu.getByRole("menuitem", { name: "Ver detalle" });
+  await trigger.evaluate((button) => button.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" }));
+  const before = (await row.boundingBox())!.height;
+  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(details).toBeFocused();
+  expect((await row.boundingBox())!.height).toBe(before);
+  expect(await menu.evaluate((element) => element.closest(".admin-table-scroll"))).toBeNull();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Ver transacciones del proveedor" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Space");
+  await expect(menu).toBeVisible();
+  const heading = (await page.getByRole("heading", { name: "Pagos", exact: true }).boundingBox())!;
+  await page.mouse.click(heading.x + 10, heading.y + 10);
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await details.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("admin sidebar follows navigation and browser history", async ({ page, context }) => {

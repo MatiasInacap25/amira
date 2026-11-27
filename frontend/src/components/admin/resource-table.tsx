@@ -15,6 +15,7 @@ import { PayoutRelease } from "./payout-release";
 import { AdminTranscript } from "./transcript";
 
 type Mutation = { action: string; label: string; reason?: boolean };
+const DESTRUCTIVE_ACTIONS = new Set(["block", "suspend", "unpublish", "revoke", "disable", "reject", "hide", "cancel", "refund", "deactivate", "delete", "close"]);
 const extraLabels: Record<string, string> = {
   phone: "Teléfono", created_at: "Fecha de registro", assurance: "Aseguramiento de sesión",
   claims: "Reclamos", recent_services: "Últimos servicios", open_services: "Servicios abiertos", service_types: "Servicios ofrecidos",
@@ -92,7 +93,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
   const actions = (row: AdminRow): RowAction[] => {
     const result: RowAction[] = [{ label: "Ver detalle", onClick: () => showDetail(row.id) }];
     const add = (action: string, label: string, reason = false, disabled?: string) =>
-      result.push({ label, disabled, onClick: () => setMutation({ row, choice: { action, label, reason } }) });
+      result.push({ label, disabled, destructive: DESTRUCTIVE_ACTIONS.has(action), onClick: () => setMutation({ row, choice: { action, label, reason } }) });
     if (resource.edits) result.push({ label: pathname.endsWith("/clientes") ? "Editar datos de contacto" : "Editar", onClick: () => setEdit(row) });
     const id = encodeURIComponent(row.id);
     const link = (slug: string, key: string, label: string, value = id) => result.push({ label, href: `/admin/${slug}?${key}=${value}` });

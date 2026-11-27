@@ -67,10 +67,32 @@
 .admin-primary { background: var(--lp-action); color: var(--lp-action-ink); }
 .admin-primary:hover { background: var(--lp-action-hover); }
 .admin-confirm { position: fixed; inset: 0; margin: auto; width: min(440px, calc(100% - 24px)); border-radius: var(--lp-r-lg); padding: 24px; color: var(--lp-ink); }
-.admin-row-menu summary { cursor: pointer; list-style: none; width: 1.5rem; margin-inline-start: auto; text-align: center; }
-.admin-row-menu ul { min-width: 150px; }
-.admin-row-menu li > * { display: block; padding: 5px; text-align: left; }
-.admin-row-menu button[aria-disabled] { opacity: .6; cursor: not-allowed; }
+.admin-row-menu-trigger {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  border-radius: var(--lp-r-sm); color: var(--lp-ink); cursor: pointer;
+}
+.admin-row-menu-trigger:is(:hover, [aria-expanded="true"]) { background: var(--lp-bg); }
+.admin-row-menu-trigger:focus-visible { outline: 2px solid var(--lp-action); outline-offset: 2px; }
+.admin-menu-positioner { z-index: 40; }
+.admin-menu-positioner[data-anchor-hidden] { visibility: hidden; }
+.admin-menu-popup {
+  min-width: min(200px, calc(100vw - 16px)); max-width: min(300px, var(--available-width));
+  max-height: var(--available-height); overflow-y: auto; padding: 5px;
+  border: 1px solid var(--lp-line); border-radius: var(--lp-r-md);
+  background: var(--lp-card); color: var(--lp-ink);
+  box-shadow: 0 8px 24px rgb(15 38 49 / .16);
+  font-size: .875rem; outline: none;
+}
+.admin-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 34px; padding: 6px 9px; border-radius: var(--lp-r-sm);
+  text-align: start; cursor: pointer; outline: none;
+}
+.admin-menu-item svg { flex: none; }
+.admin-menu-item:is(:hover, [data-highlighted]) { background: var(--lp-surface); }
+.admin-menu-item[data-destructive] { color: #a12626; }
+.admin-menu-item[aria-disabled="true"] { color: var(--lp-muted); cursor: not-allowed; }
+.admin-menu-separator { height: 1px; margin: 4px; background: var(--lp-line); }
 .admin-status { display: inline-block; border-radius: 1rem; padding: 3px 9px; white-space: nowrap; background: var(--lp-surface); }
 .admin-status[data-tone="positive"] { background: #dcfce7; color: #14532d; }
 .admin-status[data-tone="negative"] { background: #fee2e2; color: #7f1d1d; }
