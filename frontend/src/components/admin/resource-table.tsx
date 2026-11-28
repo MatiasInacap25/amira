@@ -12,6 +12,7 @@ import { ConfirmDialog, DetailDrawer, ReasonDialog } from "./dialogs";
 import { Filters } from "./filters";
 import { StatusBadge } from "./status-badge";
 import { PayoutRelease } from "./payout-release";
+import { ProviderTaxDetail } from "./provider-tax-detail";
 import { AdminTranscript } from "./transcript";
 
 type Mutation = { action: string; label: string; reason?: boolean };
@@ -102,6 +103,10 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       link("servicios", "customer", "Ver servicios");
       link("pagos", "customer", "Ver pagos");
     } else if (pathname.endsWith("/proveedores")) {
+      if (row.tax_review_pending === true) {
+        add("approve_tax_data", "Aprobar datos tributarios");
+        add("reject_tax_data", "Rechazar datos tributarios", true);
+      }
       if (row.status === "suspended") add("reactivate", "Reactivar");
       else add("suspend", "Suspender", true);
       if (row.published) {
@@ -255,6 +260,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         </div>}
         {[["evidence_url", "Ver evidencia del cliente"], ["delivery_url", "Ver foto de entrega"]].map(([key, label]) =>
           typeof detail[key] === "string" ? <p key={key}><a className="underline" target="_blank" rel="noopener noreferrer" href={detail[key]}>{label}</a></p> : null)}
+        <ProviderTaxDetail data={detail.tax_data} />
         <dl className="grid gap-2">
         {resource.fields.map((field) => <div key={field.key}><dt className="font-semibold">{field.label}</dt><dd className="break-words">{valueOf(detail[field.key], field)}</dd></div>)}
         {Object.entries(extraLabels).filter(([key]) => key in detail && !resource.fields.some((field) => field.key === key)).map(([key, label]) =>
@@ -268,6 +274,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         ? "El servicio se cancelará y el pago simulado se reembolsará por completo."
         : mutation.choice.action === "resolve_provider" ? "El servicio volverá a completado y aplicarán las reglas normales de desembolso."
         : "La acción quedará registrada en la auditoría."}
+      minReasonLength={mutation.choice.action === "reject_tax_data" ? 1 : undefined}
       pending={saving} onClose={() => { if (!saving) setMutation(null); }}
       onConfirm={(reason) => { void save(mutation.row, mutation.choice.action, reason ? { reason } : {}); }} />}
     {edit && resource.edits && <DetailDrawer title={`Editar: ${title(edit)}`} onClose={() => { if (!saving) setEdit(null); }}>

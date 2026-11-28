@@ -78,7 +78,7 @@ def get_provider_profile(current_user: CurrentUser, session: Database) -> Provid
     return _profile_view(session, profile)
 
 
-def _tax_data_view(profile: Perfil) -> ProviderTaxDataView:
+def tax_data_view(profile: Perfil) -> ProviderTaxDataView:
     legal_name, tax_id = provider_tax_identity(profile)
     return ProviderTaxDataView(
         legal_name=legal_name,
@@ -98,7 +98,7 @@ def _tax_data_view(profile: Perfil) -> ProviderTaxDataView:
 @router.get("/tax-data", response_model=ProviderTaxDataView)
 def get_provider_tax_data(current_user: CurrentUser, session: Database) -> ProviderTaxDataView:
     _, profile, _, _ = _owned_provider(session, current_user.id)
-    return _tax_data_view(profile)
+    return tax_data_view(profile)
 
 
 def _tax_error(loc: tuple, message: str) -> dict:
@@ -147,7 +147,7 @@ def update_provider_tax_data(
     profile.tax_status = "pending"
     profile.tax_rejection_reason = None
     profile.tax_reviewed_at = None
-    response = _tax_data_view(profile)
+    response = tax_data_view(profile)
     session.commit()
     return response
 

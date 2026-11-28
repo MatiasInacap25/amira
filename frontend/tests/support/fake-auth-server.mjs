@@ -115,6 +115,21 @@ const server = createServer((request, response) => {
       }];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
+    if (url.pathname.startsWith("/api/admin/people/providers")) {
+      const first = { id: "provider-1", name: "Transportista tributario", kind: "company",
+        company_tax_id: "76111222-3", published: true, status: "active", tax_status: "pending", tax_review_pending: true };
+      const second = { id: "provider-2", name: "Transportista sin enviar", kind: "independent_driver",
+        published: false, status: "active", tax_status: "not_submitted", tax_review_pending: false };
+      const detail = url.pathname.split("/")[5];
+      if (detail === first.id) return send(response, 200, { ...first, tax_data: {
+        legal_name: "Transportes Tributarios SpA", tax_id: "76111222-3", activity_code: "492300",
+        activity_description: "Transporte de carga por carretera", tax_address: "Calle de prueba 10",
+        tax_commune_code: "13101", activity_start_date: "2021-06-01", declares_active_activities: true,
+      } });
+      const status = url.searchParams.get("tax_status");
+      const items = [first, second].filter((row) => !status || row.tax_status === status);
+      return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
+    }
     if (url.pathname === "/api/admin/people/customers") return send(response, 200, { items: [], total: 0, limit: 20, offset: 0 });
     if (url.pathname === "/api/admin/audit") {
       const action = url.searchParams.get("action") ?? "rating.show";

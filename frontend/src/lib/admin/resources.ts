@@ -36,9 +36,11 @@ export const adminResources: Record<string, AdminResource> = {
     title: "Proveedores", description: "Gestiona la publicación y el estado de los perfiles de transporte.", path: "/api/admin/people/providers",
     fields: [field("name", "Nombre / razón social"), field("kind", "Tipo", "status"), field("company_tax_id", "RUT empresa", "rut"),
       field("owner", "Dueño"), field("owner_email", "Correo del dueño"), field("published", "Publicado", "yesno"),
+      field("tax_status", "Datos tributarios", "status"),
       field("drivers", "Conductores"), field("vehicles", "Vehículos"), field("services", "Servicios completados"), field("rating", "Calificación promedio"), status],
     filters: [options("kind", "Tipo", [["company", "Empresa"], ["independent_driver", "Conductor independiente"]]),
-      options("published", "Publicado", [["true", "Sí"], ["false", "No"]]), state("suspended", "Suspendido"), { key: "region", label: "Código de región" }],
+      options("published", "Publicado", [["true", "Sí"], ["false", "No"]]), state("suspended", "Suspendido"), { key: "region", label: "Código de región" },
+      options("tax_status", "Datos tributarios", [["pending", "Pendiente"], ["verified", "Verificado"], ["rejected", "Rechazado"], ["not_submitted", "Sin enviar"]])],
     edits: [{ key: "name", label: "Nombre", required: true }, { key: "description", label: "Descripción" }, { key: "commune_code", label: "Código de comuna" }],
   },
   conductores: {

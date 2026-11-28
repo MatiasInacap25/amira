@@ -27,14 +27,14 @@ export function DetailDrawer({ wide, ...props }: { title: string; children: Reac
 }
 
 type Confirmation = {
-  title: string; consequence: string; pending?: boolean;
+  title: string; consequence: string; pending?: boolean; minReasonLength?: number;
   onClose: () => void; onConfirm: (reason?: string) => void;
 };
 
 export function ConfirmDialog(props: Confirmation) { return <ConfirmationDialog {...props} />; }
 export function ReasonDialog(props: Confirmation) { return <ConfirmationDialog {...props} reasonRequired />; }
 
-function ConfirmationDialog({ title, consequence, pending, onClose, onConfirm, reasonRequired }: Confirmation & { reasonRequired?: boolean }) {
+function ConfirmationDialog({ title, consequence, pending, onClose, onConfirm, reasonRequired, minReasonLength = 10 }: Confirmation & { reasonRequired?: boolean }) {
   return (
     <Modal title={title} className="admin-confirm" onClose={onClose}>
       <p>{consequence}</p>
@@ -42,15 +42,15 @@ function ConfirmationDialog({ title, consequence, pending, onClose, onConfirm, r
         event.preventDefault();
         const reason = event.currentTarget.elements.namedItem("reason") as HTMLTextAreaElement | null;
         const trimmed = reason?.value.trim();
-        if (reason && (!trimmed || trimmed.length < 10 || trimmed.length > 500)) {
-          reason.setCustomValidity("Escribe un motivo de entre 10 y 500 caracteres.");
+        if (reason && (!trimmed || trimmed.length < minReasonLength || trimmed.length > 500)) {
+          reason.setCustomValidity(`Escribe un motivo de entre ${minReasonLength} y 500 caracteres.`);
           reason.reportValidity();
           return;
         }
         onConfirm(trimmed);
       }}>
         {reasonRequired && <label className="grid gap-1">Motivo
-          <textarea name="reason" className="admin-input" minLength={10} maxLength={500} required
+          <textarea name="reason" className="admin-input" minLength={minReasonLength} maxLength={500} required
             onInput={(event) => event.currentTarget.setCustomValidity("")} />
         </label>}
         <div className="flex justify-end gap-2">
