@@ -74,7 +74,9 @@ def _release_payout(db: Session, service: Servicio) -> None:
 # Boleta on approval
 
 
-def test_simulated_approval_issues_one_boleta_in_the_carriers_name(pay, scenario, db: Session):
+@pytest.mark.parametrize(("legal_name", "expected_name"), [(None, "Transportes Norte"), ("Transportes Norte SpA", "Transportes Norte SpA")])
+def test_simulated_approval_issues_one_boleta_in_the_carriers_name(pay, scenario, db: Session, legal_name, expected_name):
+    scenario.provider_profile.legal_name = legal_name
     scenario.provider_profile.company_tax_id = "76111222-3"
     db.commit()
     quotation_id = _quote(pay, scenario)
@@ -89,11 +91,15 @@ def test_simulated_approval_issues_one_boleta_in_the_carriers_name(pay, scenario
     assert boleta.service_id == service.id
     assert boleta.payment_id == payment.id
     assert boleta.payout_id is None
-    assert (boleta.issuer_name, boleta.issuer_tax_id) == ("Transportes Norte", "76111222-3")
+    assert (boleta.issuer_name, boleta.issuer_tax_id) == (expected_name, "76111222-3")
     assert (boleta.recipient_name, boleta.recipient_tax_id) == ("Casey Customer", "12345678-5")
     assert (boleta.net, boleta.iva, boleta.total) == (126050, 23950, 150000)
     assert (boleta.currency, boleta.simulated) == ("CLP", True)
     assert boleta.issued_at is not None
+    scenario.provider_profile.legal_name = "Razón social posterior"
+    db.commit()
+    db.refresh(boleta)
+    assert boleta.issuer_name == expected_name
 
 
 def test_boleta_for_an_independent_driver_carrier_uses_the_owner_full_name_and_national_id(pay, scenario, db: Session):
@@ -143,7 +149,9 @@ def test_each_approved_service_gets_the_next_boleta_folio(pay, scenario, db: Ses
 # Commission invoice on payout
 
 
-def test_releasing_a_payout_issues_the_commission_invoice_to_the_carrier(pay, scenario, db: Session):
+@pytest.mark.parametrize(("legal_name", "expected_name"), [(None, "Transportes Norte"), ("Transportes Norte SpA", "Transportes Norte SpA")])
+def test_releasing_a_payout_issues_the_commission_invoice_to_the_carrier(pay, scenario, db: Session, legal_name, expected_name):
+    scenario.provider_profile.legal_name = legal_name
     scenario.provider_profile.company_tax_id = "76111222-3"
     db.commit()
     _approve_quotation(pay, _quote(pay, scenario))
@@ -158,9 +166,23 @@ def test_releasing_a_payout_issues_the_commission_invoice_to_the_carrier(pay, sc
     assert invoice.payment_id == desembolso.payment_id
     assert invoice.payout_id == desembolso.id
     assert (invoice.issuer_name, invoice.issuer_tax_id) == ("[DEMO] Amira SpA", "76.000.000-0")
-    assert (invoice.recipient_name, invoice.recipient_tax_id) == ("Transportes Norte", "76111222-3")
+    assert (invoice.recipient_name, invoice.recipient_tax_id) == (expected_name, "76111222-3")
     assert (invoice.net, invoice.iva, invoice.total) == (12605, 2395, 15000)
     assert invoice.currency == "CLP"
+
+
+def test_independent_carrier_receives_commission_invoice_under_owners_legal_identity(pay, scenario, db: Session):
+    scenario.driver_owner.national_id = "11111111-1"
+    db.commit()
+    quotation = pay(
+        f"/api/chats/{scenario.chat_c.id}/quotations", as_auth_id=DRIVER_AUTH, method="POST", json=QUOTATION_BODY,
+    )
+    assert quotation.status_code == 201, quotation.text
+    _approve_quotation(pay, quotation.json()["quotationId"])
+    _release_payout(db, db.execute(select(Servicio)).scalar_one())
+
+    [invoice] = _documents(db, "factura_comision")
+    assert (invoice.recipient_name, invoice.recipient_tax_id) == ("Dana Driver", "11111111-1")
 
 
 def test_commission_invoice_amounts_for_eighty_thousand_match_the_business_example(pay, scenario, db: Session):

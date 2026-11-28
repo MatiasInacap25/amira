@@ -231,6 +231,8 @@ Routes (any driver; other accounts get 403):
 What an unverified driver cannot do:
 
 - An independent driver's profile lists `driver_verification` in `missing`, so `POST /api/provider/profile/publish` answers 422 and a profile save unpublishes a profile that becomes incomplete. Company profiles do not depend on it.
+- `GET /api/provider/profile/tax-data` and `PUT /api/provider/profile/tax-data` are owner-only. The company supplies its legal name; independent drivers use their account name and personal RUT. Both provide a six-digit activity code, its description, a tax address and commune, a non-future start date, and `declares_active_activities: true`. The RUT is never editable here.
+- A save submits the data as `pending` for manual review. `POST /api/provider/profile/publish` reports `tax_verification` in `missing` until verified. Existing public profiles are not hidden solely because of this new requirement.
 - `PUT /api/provider/services/{id}/assignments` answers 422 (`driver_not_verified`); `PUT /api/provider/services/{id}/driver` answers 409; `POST /api/provider/services/{id}/start` answers 409 while any assigned driver is unverified; publishing a shared trip with an unverified driver answers 409. Assignment options and `GET /api/provider/drivers` carry `verified` for each driver.
 
 Manual review (an Amira administrator, with the backend's `DATABASE_URL`; not exposed over HTTP):
