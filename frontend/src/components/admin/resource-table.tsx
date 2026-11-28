@@ -13,6 +13,7 @@ import { Filters } from "./filters";
 import { StatusBadge } from "./status-badge";
 import { PayoutRelease } from "./payout-release";
 import { AdminTranscript } from "./transcript";
+import { LocationSelect, locationName } from "./location-select";
 
 type Mutation = { action: string; label: string; reason?: boolean };
 const DESTRUCTIVE_ACTIONS = new Set(["block", "suspend", "unpublish", "revoke", "disable", "reject", "hide", "cancel", "refund", "deactivate", "delete", "close"]);
@@ -30,7 +31,7 @@ const extraLabels: Record<string, string> = {
   linked_services: "Servicios vinculados", ordered_stops: "Paradas", assigned_crew: "Vehículo y conductor",
   transactions: "Transacciones del proveedor", refunds: "Reembolsos",
   confirmed_at: "Confirmado el", quotation_id: "Cotización", bank_status: "Cuenta bancaria", verifications: "Historial de verificaciones", assignments: "Asignaciones", description: "Descripción",
-  commune_code: "Código de comuna", accepted_at: "Aceptada", revoked_at: "Revocada", year: "Año",
+  accepted_at: "Aceptada", revoked_at: "Revocada", year: "Año",
 };
 const labels: Record<string, string> = {
   company: "Empresa", independent_driver: "Conductor independiente", independent: "Independiente", blocked: "Bloqueado", active: "Activo",
@@ -215,11 +216,11 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         format: field.format === "money" || field.format === "date" ? field.format : undefined,
         identifier: (row: AdminRow) => field.key === "id" || field.key.endsWith("_id") ? row[field.key] : undefined,
         href: (row: AdminRow) => resourceCellHref(field.key, row),
-        cell: (row: AdminRow, shortId?: string) => shortId ??
+        cell: (row: AdminRow, shortId?: string) => shortId ?? (field.format === "location" ? locationName(row.commune_name, row.region_name) :
           (field.key === "provider" && typeof row.provider_id === "string" ? String(row.provider ?? "Sin dato")
             : field.key === "comment" && typeof row.comment === "string"
               ? <span className="block max-w-64 truncate" title={row.comment}>{row.comment}</span>
-              : valueOf(row[field.key], field)),
+              : valueOf(row[field.key], field))),
       }))}
       rows={data?.items ?? []} rowId={(row) => row.id} rowLabel={title} onDetail={(row) => showDetail(row.id)}
       actions={actions} filters={filters} pathname={pathname} total={data?.total ?? 0} limit={data?.limit ?? 20} offset={data?.offset ?? 0}
@@ -257,7 +258,9 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         {[["evidence_url", "Ver evidencia del cliente"], ["delivery_url", "Ver foto de entrega"]].map(([key, label]) =>
           typeof detail[key] === "string" ? <p key={key}><a className="underline" target="_blank" rel="noopener noreferrer" href={detail[key]}>{label}</a></p> : null)}
         <dl className="grid gap-2">
-        {resource.fields.map((field) => <div key={field.key}><dt className="font-semibold">{field.label}</dt><dd className="break-words">{valueOf(detail[field.key], field)}</dd></div>)}
+        {resource.fields.map((field) => <div key={field.key}><dt className="font-semibold">{field.label}</dt><dd className="break-words">
+          {field.format === "location" ? locationName(detail.commune_name, detail.region_name) : valueOf(detail[field.key], field)}
+        </dd></div>)}
         {Object.entries(extraLabels).filter(([key]) => key in detail && !resource.fields.some((field) => field.key === key)).map(([key, label]) =>
           <div key={key}><dt className="font-semibold">{label}</dt><dd className="break-words">{valueOf(detail[key], key.endsWith("_at") ? { key, label, format: "date" } : ["refunded", "paid_out", "net", "iva", "commission", "carrier_amount"].includes(key) ? { key, label, format: "money" } : undefined)}</dd></div>)}
         </dl></> : <p>No se pudo cargar el registro.</p>}
@@ -277,8 +280,10 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         const fields = Object.fromEntries([...new FormData(event.currentTarget)].map(([key, value]) => [key, String(value).trim() || null]));
         void save(edit, "edit", { fields });
       }}>
-        {resource.edits.map(({ key, label, type, required }) =>
-          <label className="grid gap-1" key={key}>{label}
+        {resource.edits.map(({ key, label, type, required }) => type === "commune"
+          ? <LocationSelect key={key} name={key} label={label} initialValue={String(edit[key] ?? "")}
+              initialLabel={locationName(edit.commune_name, edit.region_name)} kind="commune" emptyLabel="Sin comuna" />
+          : <label className="grid gap-1" key={key}>{label}
             <input className="admin-input" name={key} type={type ?? "text"} required={required}
               step={key === "maximum_weight" ? ".01" : undefined} defaultValue={String(edit[key] ?? "")} />
           </label>)}

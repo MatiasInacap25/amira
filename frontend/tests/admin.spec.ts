@@ -167,6 +167,70 @@ test("people pages expose the customer directory and its filters", async ({ page
   await expect(page.getByText("No hay resultados con estos filtros")).toBeVisible();
 });
 
+test("provider location labels preserve the region filter and commune edit codes", async ({ page, context }) => {
+  await login(context, true);
+  const id = "56789012-1234-4234-8234-123456789abc";
+  let sentCommune: unknown;
+  await page.route(`**/api/admin/people/providers/${id}/edit`, async (route) => {
+    sentCommune = route.request().postDataJSON().fields.commune_code;
+    await route.fulfill({ json: { status: "updated" } });
+  });
+  await page.goto("/admin/proveedores");
+  await expect(page.getByRole("cell", { name: "Providencia, Región Metropolitana", exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Región", exact: true }).selectOption({ label: "Región Metropolitana" });
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/region=13/);
+  await page.getByRole("button", { name: "Acciones: Transportista de prueba" }).click();
+  await page.getByRole("menuitem", { name: "Editar", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Editar: Transportista de prueba" });
+  const commune = form.getByRole("combobox", { name: "Comuna", exact: true });
+  await expect(commune).toHaveValue("13123");
+  await commune.selectOption({ label: "Santiago, Región Metropolitana" });
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form).toBeHidden();
+  expect(sentCommune).toBe("13101");
+});
+
+test("a region filter can still be cleared when the location catalog is unavailable", async ({ page, context }) => {
+  await login(context, true);
+  await page.route("**/api/locations", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/admin/proveedores?region=13");
+  await expect(page.getByText("No se pudieron cargar las ubicaciones.")).toBeVisible();
+  const region = page.getByRole("combobox", { name: "Región", exact: true });
+  await expect(region).toHaveValue("13");
+  await expect(region).toBeEnabled();
+  await region.selectOption("");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/\/admin\/proveedores$/);
+});
+
+test("a provider edit can retry the catalog and clear a commune", async ({ page, context }) => {
+  await login(context, true);
+  let catalogAvailable = false;
+  await page.route("**/api/locations", (route) => catalogAvailable ? route.continue() : route.fulfill({ status: 503, json: {} }));
+  let sentCommune: unknown;
+  await page.route("**/api/admin/people/providers/*/edit", async (route) => {
+    sentCommune = route.request().postDataJSON().fields.commune_code;
+    await route.fulfill({ json: { status: "updated" } });
+  });
+  await page.goto("/admin/proveedores");
+  await page.getByRole("button", { name: "Acciones: Transportista de prueba" }).click();
+  await page.getByRole("menuitem", { name: "Editar", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Editar: Transportista de prueba" });
+  await expect(form.getByText("No se pudieron cargar las ubicaciones.")).toBeVisible();
+  const commune = form.getByRole("combobox", { name: "Comuna", exact: true });
+  await expect(commune).toHaveValue("13123");
+  await expect(commune).toBeEnabled();
+  await commune.selectOption("");
+  catalogAvailable = true;
+  await form.getByRole("button", { name: "Reintentar carga de ubicaciones" }).click();
+  await expect(commune.getByRole("option", { name: "Santiago, Región Metropolitana" })).toHaveCount(1);
+  await expect(commune).toHaveValue("");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form).toBeHidden();
+  expect(sentCommune).toBeNull();
+});
+
 test("payment table separates cells and copies UUIDs without changing detail links", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await login(context, true);

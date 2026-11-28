@@ -32,12 +32,12 @@ Branch: `feat/admin-ui-details` from `develop` (worktree `/mnt/data/projects/ami
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | verified | `feat(admin): add floating row action menus` |
-| T2 | S3 | delegated (Codex, herdr) | pending | |
+| T1 | S1 | inline | verified | `04b72c0` |
+| T2 | S3 | inline after delegated mapping | verified | `feat(admin): display location names in provider records` |
 | T3 | S2 | delegated (Codex, herdr) | pending | |
 | T4 | S4 | delegated (Codex, herdr) | pending | |
 
-Route reason: T1 is an inline, bounded change to the shared table menu. T2–T4 retain their planned routes pending mapping. Delivery is four local work-unit commits; no remote Git operations.
+Route reason: T1 is an inline shared-table change. Independent read-only mapping identified the shared provider projection and existing location catalog for T2, and the detail payloads for T3. Delivery is four local work-unit commits; no remote Git operations.
 
 ## Log
 
@@ -45,3 +45,5 @@ Route reason: T1 is an inline, bounded change to the shared table menu. T2–T4 
 - L2: Coordination: `feat/provider-tax-data` (main checkout) also touches the admin provider section; whichever merges second resolves conflicts in `lib/admin/resources.ts` and the provider detail.
 - L3: T1/S1 uses the existing Base UI menu with a fixed, portaled positioner. The Playwright regression was RED against the in-row disclosure and GREEN for the floating menu, keyboard and pointer dismissal, focus restoration, and the existing detail action. Lint, Next route type generation, TypeScript, Node unit tests (28), and the admin Playwright suite (18) passed.
 - L4: T2–T4 are pending. The required mapping worker could not launch with its configured model; no T2 source changes were made.
+- L5 (2026-11-27, user): "Yes: use gpt-6.2-sol (the model you are running on) for the mapping step instead of gpt-6.1-luna/gpt-6-luna, then continue with T2–T4 of odd/tasks/admin-ui-details.md, one conventional commit per task, no attribution, no remote git."
+- L6: T2/S3 adds nullable named locations to provider list/detail while preserving codes, region filtering and CSV headers. The admin selectors reuse the marketplace catalog and submit codes. Backend and Playwright regressions reproduced the missing names before implementation; 33 backend admin tests, 19 admin Playwright tests, lint and TypeScript passed. T1 native assessment: medium, under budget.

@@ -53,11 +53,20 @@ function send(response, status, body) {
 }
 
 const adminTokens = new Set();
+const adminProvider = {
+  id: "56789012-1234-4234-8234-123456789abc", name: "Transportista de prueba",
+  kind: "company", company_tax_id: "76123456-0", owner: "Dueña de prueba", owner_email: "owner@example.test",
+  published: true, status: "active", description: "Traslados y mudanzas", drivers: 1, vehicles: 1, services: 2,
+  commune_code: "13123", commune_name: "Providencia", region_name: "Región Metropolitana",
+};
 
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", issuer);
   if (request.method === "OPTIONS") return send(response, 204);
   if (url.pathname === "/__health" && request.method === "GET") return send(response, 200, { ok: true });
+  if (url.pathname === "/api/locations" && request.method === "GET") return send(response, 200, { regions: [
+    { code: "13", name: "Región Metropolitana", communes: [{ code: "13123", name: "Providencia" }, { code: "13101", name: "Santiago" }] },
+  ] });
   if (url.pathname === "/__admin_session" && request.method === "GET") {
     const admin = url.searchParams.get("admin") === "true";
     const token = makeToken();
@@ -115,6 +124,8 @@ const server = createServer((request, response) => {
       }];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
+    if (url.pathname === "/api/admin/people/providers") return send(response, 200, { items: [adminProvider], total: 1, limit: 20, offset: 0 });
+    if (url.pathname === `/api/admin/people/providers/${adminProvider.id}`) return send(response, 200, adminProvider);
     if (url.pathname === "/api/admin/people/customers") return send(response, 200, { items: [], total: 0, limit: 20, offset: 0 });
     if (url.pathname === "/api/admin/audit") {
       const action = url.searchParams.get("action") ?? "rating.show";

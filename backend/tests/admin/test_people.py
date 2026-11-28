@@ -101,3 +101,35 @@ def test_provider_detail_exposes_related_records_and_open_count(db, fleet):
     assert row["driver_list"]
     assert row["vehicle_list"]
     assert row["rating_list"] == []
+
+
+def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
+    from amira_api.admin.listing import ListFilters
+    from amira_api.admin.people_routes import download_people, list_people, person
+    from amira_api.models import Commune, Region, ServicioDisponible
+
+    ServicioDisponible.__table__.create(db.get_bind())
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    profile.commune_code = None
+    db.flush()
+    keys = ("commune_code", "commune_name", "region_name")
+
+    def location(row):
+        return tuple(row[key] for key in keys)
+
+    page = list_people("providers", db, ListFilters())
+    assert location(next(row for row in page["items"] if row["id"] == profile.id)) == (None, None, None)
+    assert location(person("providers", profile.id, db)) == (None, None, None)
+
+    db.add(Region(code="13", name="Región Metropolitana", order=13))
+    db.flush()
+    db.add(Commune(code="13123", region_code="13", name="Providencia"))
+    db.flush()
+    profile.commune_code = "13123"
+    db.flush()
+    page = list_people("providers", db, ListFilters(region="13"))
+    assert [row["id"] for row in page["items"]] == [profile.id]
+    assert location(page["items"][0]) == ("13123", "Providencia", "Región Metropolitana")
+    assert location(person("providers", profile.id, db)) == location(page["items"][0])
+    header = download_people("providers", db, ListFilters(region="13")).body.decode("utf-8-sig").splitlines()[0]
+    assert header.endswith(",commune_code")
