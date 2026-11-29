@@ -190,6 +190,9 @@ async function installProfileMocks(page: Page, options: MockOptions) {
       }
       return route.fulfill({ headers: corsHeaders, json: state.taxData });
     }
+    if (path === "/api/provider/profile/payout-account") {
+      return route.fulfill({ headers: corsHeaders, json: { profile_rut: "76111222-8", banks: [], account: null, active_account: null } });
+    }
     if (method === "GET") {
       state.getCalls += 1;
       if (state.failReads) return route.fulfill({ status: 500, headers: corsHeaders, json: { detail: "Internal error" } });

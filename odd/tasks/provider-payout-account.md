@@ -35,7 +35,7 @@ Objective: let the provider owner register the bank account that receives payout
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
 | T1 | S1, S2, S4 backend | bounded writer | done (backend) | see git log: feat(provider): register simulated payout account |
-| T2 | S3, S4 frontend | Codex (herdr) | pending | |
+| T2 | S3, S4 frontend | bounded writer | done | see git log: feat(provider): add payout account settings |
 
 ## Log
 - L1 (2026-11-29) User request: "agrega que el transportista en el panel tenga una parte donde agregar sus datos para recibir los pagos(por debajo que este simulado)"
@@ -43,3 +43,4 @@ Objective: let the provider owner register the bank account that receives payout
 - L3 (2026-11-29) User correction (verbatim): "cambia que el rut si se pueda escribir, que la primera cuenta que se registra quede como activa y que el cambiar a una distinta lo tenga que ver el admin". S2, S3, S4 rewritten: holder RUT is typed; first account active immediately (if its RUT matches the profile RUT, otherwise pending); later changes are pending for admin approval. T1/T2 reopened for these points.
 
 - L4 (T1) RED: new route tests 20 failed (404) and release test picked old account; GREEN: tests/test_provider_payout_account_routes.py + test_payout_release.py 44 passed; `uv run pytest -q` 1373 passed, 1 failed (known test_payment_composition_root_constructs_configured_adapter), 201 skipped.
+- L5 (T2) RED: unit test ERR_MODULE_NOT_FOUND, Playwright new spec 10 of 12 failed before the UI; GREEN: `node --test tests/unit/*.mjs` 253 pass; new spec 12 passed; page-cuenta-perfil-proveedor.spec.ts 24 passed; lint clean; build ok.
