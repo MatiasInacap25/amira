@@ -17,12 +17,12 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_API_URL = originalApiUrl;
 });
 
-function client({ userError = null, confirmed = true, assuranceError = null, level = "aal2", sessionError = null, token = "token" } = {}) {
+function client({ userError = null, confirmed = true, assuranceError = null, level = "aal2", sessionError = null, token = "token", userId = "owner", sessionUserId = userId } = {}) {
   return {
     auth: {
-      getUser: async () => ({ data: { user: confirmed ? { email_confirmed_at: "confirmed" } : null }, error: userError }),
+      getUser: async () => ({ data: { user: confirmed ? { id: userId, email_confirmed_at: "confirmed" } : null }, error: userError }),
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: level }, error: assuranceError }) },
-      getSession: async () => ({ data: { session: token === null ? null : { access_token: token } }, error: sessionError }),
+      getSession: async () => ({ data: { session: token === null ? null : { access_token: token, user: { id: sessionUserId } } }, error: sessionError }),
     },
   };
 }
@@ -44,6 +44,15 @@ for (const [name, options, reason] of [
 test("currentAccessToken returns only the confirmed AAL2 session token", async () => {
   globalThis.__whiteboxSupabase = client();
   assert.equal(await access.currentAccessToken(), "token");
+});
+
+test("owner-scoped access requires both the verified user and the session to match", async () => {
+  globalThis.__whiteboxSupabase = client();
+  assert.equal(await access.currentAccessToken("owner"), "token");
+  for (const options of [{ userId: "other" }, { sessionUserId: "other" }]) {
+    globalThis.__whiteboxSupabase = client(options);
+    await assert.rejects(access.currentAccessToken("owner"), { reason: "session" });
+  }
 });
 
 test("currentAccessToken propagates assurance provider errors", async () => {

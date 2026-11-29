@@ -6,28 +6,40 @@ account gets 403. Publishing makes the profile visible in public provider search
 
 from typing import Annotated
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import ValidationError
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from amira_api.auth import AuthenticatedUser, get_current_user
-from amira_api.clock import utc_now
+from amira_api.clock import as_utc, utc_now
 from amira_api.db import get_db_session
 from amira_api.driver_verification import is_driver_verified
 from amira_api.invitation_routes import _owned_provider
 from amira_api.moderation import require_unsuspended_provider
 from amira_api.models import Commune, Perfil, ServicioDisponible, TipoServicio
-from amira_api.provider_profile_schemas import ProviderProfileUpdate, ProviderProfileView
+from amira_api.provider_profile_schemas import (
+    TAX_FIELD_MESSAGES,
+    ProviderProfileUpdate,
+    ProviderProfileView,
+    ProviderTaxDataUpdate,
+    ProviderTaxDataView,
+)
+from amira_api.provider_tax import provider_tax_identity
 from amira_api.service_type_visibility import hidden_service_type_clause, visible_service_type_clause
 
 router = APIRouter(prefix="/api/provider/profile", tags=["provider-profile"])
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 Database = Annotated[Session, Depends(get_db_session)]
+SANTIAGO = ZoneInfo("America/Santiago")
 
 
-def _missing_items(session: Session, profile: Perfil, service_type_ids: list[UUID]) -> list[str]:
+def _missing_items(
+    session: Session, profile: Perfil, service_type_ids: list[UUID], *, require_tax_verification: bool = True,
+) -> list[str]:
     missing: list[str] = []
     if not (profile.description or "").strip():
         missing.append("description")
@@ -38,6 +50,8 @@ def _missing_items(session: Session, profile: Perfil, service_type_ids: list[UUI
     # An independent driver is the one who drives, so their certificates must be verified before they are listed.
     if profile.kind == "independent_driver" and not is_driver_verified(session, profile.owner_user_id):
         missing.append("driver_verification")
+    if require_tax_verification and profile.tax_status != "verified":
+        missing.append("tax_verification")
     return missing
 
 
@@ -62,6 +76,80 @@ def _profile_view(session: Session, profile: Perfil) -> ProviderProfileView:
 def get_provider_profile(current_user: CurrentUser, session: Database) -> ProviderProfileView:
     _, profile, _, _ = _owned_provider(session, current_user.id)
     return _profile_view(session, profile)
+
+
+def tax_data_view(profile: Perfil) -> ProviderTaxDataView:
+    legal_name, tax_id = provider_tax_identity(profile)
+    return ProviderTaxDataView(
+        legal_name=legal_name,
+        tax_id=tax_id,
+        activity_code=profile.activity_code,
+        activity_description=profile.activity_description,
+        tax_address=profile.tax_address,
+        tax_commune_code=profile.tax_commune_code,
+        activity_start_date=profile.activity_start_date,
+        declares_active_activities=profile.tax_status is not None,
+        status=profile.tax_status,
+        rejection_reason=profile.tax_rejection_reason,
+        reviewed_at=as_utc(profile.tax_reviewed_at) if profile.tax_reviewed_at is not None else None,
+    )
+
+
+@router.get("/tax-data", response_model=ProviderTaxDataView)
+def get_provider_tax_data(current_user: CurrentUser, session: Database) -> ProviderTaxDataView:
+    _, profile, _, _ = _owned_provider(session, current_user.id)
+    return tax_data_view(profile)
+
+
+def _tax_error(loc: tuple, message: str) -> dict:
+    return {"loc": ["body", *loc], "msg": message, "type": "value_error"}
+
+
+@router.put(
+    "/tax-data",
+    response_model=ProviderTaxDataView,
+    openapi_extra={"requestBody": {"content": {"application/json": {"schema": ProviderTaxDataUpdate.model_json_schema()}}}},
+)
+def update_provider_tax_data(
+    payload: Annotated[object, Body()], current_user: CurrentUser, session: Database,
+) -> ProviderTaxDataView:
+    _, profile, _, _ = _owned_provider(session, current_user.id, lock=True)
+    # Translate locally without returning Pydantic's original input (which contains tax data).
+    if profile.kind != "company" and isinstance(payload, dict) and "legal_name" in payload:
+        raise HTTPException(422, detail=[_tax_error(("legal_name",), "La razón social solo corresponde a empresas.")])
+    try:
+        update = ProviderTaxDataUpdate.model_validate(payload)
+    except ValidationError as exc:
+        detail = [
+            _tax_error(error["loc"], TAX_FIELD_MESSAGES.get(
+                error["loc"][0] if error["loc"] else "", "El campo no es válido.",
+            ))
+            for error in exc.errors(include_input=False)
+        ]
+        raise HTTPException(422, detail=detail) from None
+
+    detail = []
+    if profile.kind == "company" and update.legal_name is None:
+        detail.append(_tax_error(("legal_name",), TAX_FIELD_MESSAGES["legal_name"]))
+    if update.activity_start_date > utc_now().astimezone(SANTIAGO).date():
+        detail.append(_tax_error(("activity_start_date",), TAX_FIELD_MESSAGES["activity_start_date"]))
+    if session.get(Commune, update.tax_commune_code) is None:
+        detail.append(_tax_error(("tax_commune_code",), TAX_FIELD_MESSAGES["tax_commune_code"]))
+    if detail:
+        raise HTTPException(422, detail=detail)
+
+    profile.legal_name = update.legal_name
+    profile.activity_code = update.activity_code
+    profile.activity_description = update.activity_description
+    profile.tax_address = update.tax_address
+    profile.tax_commune_code = update.tax_commune_code
+    profile.activity_start_date = update.activity_start_date
+    profile.tax_status = "pending"
+    profile.tax_rejection_reason = None
+    profile.tax_reviewed_at = None
+    response = tax_data_view(profile)
+    session.commit()
+    return response
 
 
 @router.put("", response_model=ProviderProfileView)
@@ -109,7 +197,10 @@ def update_provider_profile(
         ServicioDisponible(id=uuid4(), profile_id=profile.id, service_type_id=service_type_id)
         for service_type_id in service_type_ids
     )
-    if profile.public_activated_at is not None and _missing_items(session, profile, service_type_ids):
+    # Tax review gates new publication, not the continued visibility of already published providers.
+    if profile.public_activated_at is not None and _missing_items(
+        session, profile, service_type_ids, require_tax_verification=False,
+    ):
         profile.public_activated_at = None
     session.commit()
     return _profile_view(session, profile)

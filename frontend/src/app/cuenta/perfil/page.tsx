@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PhoneChangeForm } from "@/components/account/phone-change-form";
 import { ProviderProfileForm } from "@/components/account/provider-profile-form";
+import { ProviderTaxDataForm } from "@/components/account/provider-tax-data-form";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
 import { accountApiFetch } from "@/lib/auth/account-api";
 import { accountAccessMessage, currentAccessToken, ProviderRequestAccessError } from "@/lib/provider-request-access";
@@ -16,6 +17,7 @@ const MISSING_VALUE = "No registrado";
 const PROVIDER_ROLES = new Set(["independent_driver", "company_owner"]);
 
 type ProfileData = {
+  userId: string;
   email: string;
   phone: string | null;
   role: string | null;
@@ -43,6 +45,7 @@ async function fetchProfile(): Promise<ProfileData> {
   const body = await response.json() as AccountBody;
 
   return {
+    userId: data.user.id,
     email: data.user.email ?? "",
     phone: body.phone ?? null,
     role: body.role ?? null,
@@ -139,7 +142,10 @@ export default function ProfileSettingsPage() {
             </>
           )}
           {profileQuery.isSuccess && PROVIDER_ROLES.has(profileQuery.data.role ?? "") && (
-            <ProviderProfileForm isCompany={profileQuery.data.role === "company_owner"} />
+            <>
+              <ProviderProfileForm isCompany={profileQuery.data.role === "company_owner"} />
+              <ProviderTaxDataForm ownerId={profileQuery.data.userId} isCompany={profileQuery.data.role === "company_owner"} />
+            </>
           )}
         </div>
       </main>

@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { mockCatalogs } from "./support/catalog-fixtures";
 
@@ -28,6 +30,40 @@ type ProfileBody = {
   service_type_ids: string[];
   published: boolean;
   missing: string[];
+};
+
+type TaxData = {
+  legal_name: string | null;
+  tax_id: string;
+  activity_code: string | null;
+  activity_description: string | null;
+  tax_address: string | null;
+  tax_commune_code: string | null;
+  activity_start_date: string | null;
+  declares_active_activities: boolean;
+  status: "pending" | "verified" | "rejected" | null;
+  rejection_reason: string | null;
+  reviewed_at: string | null;
+};
+
+const verifiedTaxData: TaxData = {
+  legal_name: "Transportes Cordillera SpA",
+  tax_id: "76111222-3",
+  activity_code: "492300",
+  activity_description: "Transporte de carga por carretera",
+  tax_address: "Avenida de prueba 120",
+  tax_commune_code: "13101",
+  activity_start_date: "2020-01-02",
+  declares_active_activities: true,
+  status: "verified",
+  rejection_reason: null,
+  reviewed_at: "2026-11-26T12:00:00Z",
+};
+
+const emptyCompanyTaxData: TaxData = {
+  ...verifiedTaxData, legal_name: null, activity_code: null, activity_description: null,
+  tax_address: null, tax_commune_code: null, activity_start_date: null, declares_active_activities: false,
+  status: null, reviewed_at: null,
 };
 
 // The profile page reads the session, so the fake session must be AAL2 (SMS-verified), as on the other private pages.
@@ -82,6 +118,7 @@ function missingFor(profile: ProfileBody) {
 type MockOptions = {
   role: Role | null;
   profile?: ProfileBody;
+  taxData?: TaxData;
   saveRejection?: { detail: unknown };
   publishRejection?: { detail: unknown };
   // "unauthorized" answers the PUT with 401, "forbidden" with 403; "network" aborts it before any response.
@@ -99,6 +136,13 @@ async function installProfileMocks(page: Page, options: MockOptions) {
     unpublishCalls: 0,
     // Counts profile reads, so tests can assert that the page refetched the saved profile.
     getCalls: 0,
+    taxData: {
+      ...verifiedTaxData,
+      ...(options.role === "independent_driver" ? { legal_name: "Dana Test", tax_id: "11111111-1" } : {}),
+      ...options.taxData,
+    },
+    taxBodies: [] as Array<Record<string, unknown>>,
+    taxReads: 0,
     // When true, profile reads answer 500, so a test can fail a background refetch after the page loaded.
     failReads: false,
   };
@@ -137,10 +181,20 @@ async function installProfileMocks(page: Page, options: MockOptions) {
     const path = new URL(request.url()).pathname;
 
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+    if (path === "/api/provider/profile/tax-data") {
+      if (method === "GET") state.taxReads += 1;
+      if (method === "PUT") {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        state.taxBodies.push(body);
+        state.taxData = { ...state.taxData, ...body, status: "pending", rejection_reason: null, reviewed_at: null };
+      }
+      return route.fulfill({ headers: corsHeaders, json: state.taxData });
+    }
     if (method === "GET") {
       state.getCalls += 1;
       if (state.failReads) return route.fulfill({ status: 500, headers: corsHeaders, json: { detail: "Internal error" } });
-      return route.fulfill({ headers: corsHeaders, json: state.profile });
+      const missing = state.taxData.status === "verified" ? state.profile.missing : [...state.profile.missing, "tax_verification"];
+      return route.fulfill({ headers: corsHeaders, json: { ...state.profile, missing } });
     }
     state.calls.push(`${method} ${path}`);
 
@@ -203,6 +257,7 @@ async function signIn(page: Page) {
 
 // Scoped to <main> so header links do not collide with the form controls.
 const main = (page: Page) => page.getByRole("main");
+const publicProfile = (page: Page) => main(page).getByRole("region", { name: "Perfil público" });
 
 test("independent driver edits the profile and the saved PUT body matches the form", async ({ page }) => {
   const state = await installProfileMocks(page, { role: "independent_driver", profile: incompleteProfile });
@@ -210,12 +265,12 @@ test("independent driver edits the profile and the saved PUT body matches the fo
   await page.goto("/cuenta/perfil");
 
   await expect(main(page).getByRole("heading", { name: "Perfil público" })).toBeVisible();
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta y ayudantes.");
-  await main(page).getByLabel("Comuna").selectOption("13114");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta y ayudantes.");
+  await publicProfile(page).getByRole("combobox", { name: "Comuna", exact: true }).selectOption("13114");
   await main(page).getByRole("checkbox", { name: "Mudanzas", exact: true }).check();
 
-  const saveRequest = page.waitForRequest((request: Request) => request.url().includes("/api/provider/profile") && request.method() === "PUT");
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  const saveRequest = page.waitForRequest((request: Request) => new URL(request.url()).pathname === "/api/provider/profile" && request.method() === "PUT");
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
   const request = await saveRequest;
 
   expect(request.postDataJSON()).toEqual({
@@ -246,7 +301,7 @@ test("a null description from the backend renders as an empty textarea", async (
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await expect(main(page).getByLabel("Descripción")).toHaveValue("");
+  await expect(publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true })).toHaveValue("");
   await expect(main(page).getByText("null")).toHaveCount(0);
 });
 
@@ -255,7 +310,7 @@ test("publish saves unsaved edits first (PUT) and then publishes (POST), with th
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta y ayudantes.");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta y ayudantes.");
   await main(page).getByRole("button", { name: "Publicar perfil" }).click();
 
   await expect(main(page).getByText("Tu perfil está publicado y aparece cuando un usuario busca un servicio.")).toBeVisible();
@@ -276,8 +331,8 @@ test("a publish that fails after the save still refetches the saved profile and 
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta y ayudantes.");
-  await main(page).getByLabel("Comuna").selectOption("13101");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta y ayudantes.");
+  await publicProfile(page).getByRole("combobox", { name: "Comuna", exact: true }).selectOption("13101");
   await main(page).getByRole("checkbox", { name: "Mudanzas", exact: true }).check();
   const readsBeforePublish = state.getCalls;
   await main(page).getByRole("button", { name: "Publicar perfil" }).click();
@@ -294,12 +349,12 @@ test("a failed background refetch keeps unsaved edits and shows a non-blocking a
   await page.goto("/cuenta/perfil");
 
   await expect(main(page).getByRole("heading", { name: "Perfil público" })).toBeVisible();
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta y ayudantes.");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta y ayudantes.");
   state.failReads = true;
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByRole("alert")).toHaveText("No pudimos actualizar tu perfil. Tus cambios sin guardar se mantienen.");
-  await expect(main(page).getByLabel("Descripción")).toHaveValue("Mudanzas con camioneta y ayudantes.");
+  await expect(publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true })).toHaveValue("Mudanzas con camioneta y ayudantes.");
   await expect(main(page).getByRole("heading", { name: "Perfil público" })).toBeVisible();
 });
 
@@ -308,7 +363,7 @@ test("a save rejected with 401 shows the session message, not the connection mes
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByRole("alert")).toHaveText("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
   await expect(main(page).getByText("No pudimos conectar con el servidor. Inténtalo nuevamente.")).toHaveCount(0);
@@ -319,7 +374,7 @@ test("a save rejected with 403 shows the permission message, not the session mes
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByRole("alert")).toHaveText("No tienes permiso para modificar este perfil.");
   await expect(main(page).getByText("Tu sesión expiró. Inicia sesión nuevamente para continuar.")).toHaveCount(0);
@@ -330,7 +385,7 @@ test("a save that never reaches the server keeps the connection message", async 
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByRole("alert")).toHaveText("No pudimos conectar con el servidor. Inténtalo nuevamente.");
 });
@@ -355,9 +410,9 @@ test("publish is disabled while the form is incomplete and enabled once it is fi
   const publish = main(page).getByRole("button", { name: "Publicar perfil" });
   await expect(publish).toBeDisabled();
 
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta.");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta.");
   await expect(publish).toBeDisabled();
-  await main(page).getByLabel("Comuna").selectOption("13101");
+  await publicProfile(page).getByRole("combobox", { name: "Comuna", exact: true }).selectOption("13101");
   await expect(publish).toBeDisabled();
   await main(page).getByRole("checkbox", { name: "Mudanzas", exact: true }).check();
   await expect(publish).toBeEnabled();
@@ -368,7 +423,7 @@ test("the checklist follows the form, not the saved profile", async ({ page }) =
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByLabel("Descripción").fill("Mudanzas con camioneta.");
+  await publicProfile(page).getByRole("textbox", { name: "Descripción", exact: true }).fill("Mudanzas con camioneta.");
   await expect(main(page).getByRole("listitem")).toHaveText(["Elige tu comuna", "Elige al menos un tipo de servicio"]);
 });
 
@@ -387,8 +442,8 @@ test("a save that unpublishes a published profile says so", async ({ page }) => 
   await page.goto("/cuenta/perfil");
 
   await expect(main(page).getByText("Tu perfil está publicado y aparece cuando un usuario busca un servicio.")).toBeVisible();
-  await main(page).getByLabel("Comuna").selectOption("");
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await publicProfile(page).getByRole("combobox", { name: "Comuna", exact: true }).selectOption("");
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByText("Tu perfil dejó de ser público porque le faltan datos.")).toBeVisible();
   await expect(main(page).getByText("Tu perfil no está publicado.")).toBeVisible();
@@ -431,7 +486,7 @@ test("a 422 on save maps the backend's unknown commune to Spanish copy", async (
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   await expect(main(page).getByRole("alert")).toHaveText("La comuna elegida no existe.");
   await expect(main(page).getByText("Unknown commune.")).toHaveCount(0);
@@ -459,8 +514,8 @@ test("company owner sees the company name field and saves it", async ({ page }) 
 
   await expect(main(page).getByLabel("Nombre de la empresa")).toHaveValue("Conductor Demo");
   await main(page).getByLabel("Nombre de la empresa").fill("Mudanzas Demo SpA");
-  const saveRequest = page.waitForRequest((request: Request) => request.url().includes("/api/provider/profile") && request.method() === "PUT");
-  await main(page).getByRole("button", { name: "Guardar" }).click();
+  const saveRequest = page.waitForRequest((request: Request) => new URL(request.url()).pathname === "/api/provider/profile" && request.method() === "PUT");
+  await main(page).getByRole("button", { name: "Guardar", exact: true }).click();
 
   const body = (await saveRequest).postDataJSON();
   expect(body).toMatchObject({ name: "Mudanzas Demo SpA" });
@@ -482,22 +537,135 @@ test("independent driver does not see the company name field", async ({ page }) 
 });
 
 test("client keeps the read-only view without the provider form", async ({ page }) => {
-  await installProfileMocks(page, { role: "client" });
+  const state = await installProfileMocks(page, { role: "client" });
   await signIn(page);
   await page.goto("/cuenta/perfil");
   await expect(main(page).getByText("Correo", { exact: true })).toBeVisible();
   await expect(main(page).getByText("Tipo de cuenta")).toHaveCount(0);
   await expect(main(page).getByRole("heading", { name: "Perfil público" })).toHaveCount(0);
-  await expect(main(page).getByRole("button", { name: "Guardar" })).toHaveCount(0);
+  await expect(main(page).getByRole("region", { name: "Datos tributarios" })).toHaveCount(0);
+  expect(state.taxReads).toBe(0);
+  await expect(main(page).getByRole("button", { name: "Guardar", exact: true })).toHaveCount(0);
 });
 
 test("company driver does not see the provider form", async ({ page }) => {
-  await installProfileMocks(page, { role: "company_driver" });
+  const state = await installProfileMocks(page, { role: "company_driver" });
   await signIn(page);
   await page.goto("/cuenta/perfil");
 
   await expect(main(page).getByText("Correo", { exact: true })).toBeVisible();
   await expect(main(page).getByText("Tipo de cuenta")).toHaveCount(0);
   await expect(main(page).getByRole("heading", { name: "Perfil público" })).toHaveCount(0);
+  await expect(main(page).getByRole("region", { name: "Datos tributarios" })).toHaveCount(0);
+  expect(state.taxReads).toBe(0);
   await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toHaveCount(0);
 });
+
+const taxForm = (page: Page) => main(page).getByRole("region", { name: "Datos tributarios" });
+const taxSave = (page: Page) => taxForm(page).getByRole("button", { name: "Guardar datos tributarios" });
+
+test("company owner submits tax data with legal name, read-only RUT and SII declaration", async ({ page }) => {
+  const state = await installProfileMocks(page, { role: "company_owner", profile: companyProfile, taxData: emptyCompanyTaxData });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const tax = taxForm(page);
+  const legalName = tax.getByLabel("Razón social");
+  const declaration = tax.getByRole("checkbox", { name: "Declaro tener inicio de actividades vigente en el SII" });
+  await expect(tax.getByLabel("RUT empresa")).toHaveValue("76111222-3");
+  await expect(tax.getByLabel("RUT empresa")).not.toBeEditable();
+  await expect(tax.getByLabel("Código de giro")).toHaveValue("492300");
+  await tax.getByLabel("Descripción del giro").fill("Transporte especial");
+  await tax.getByLabel("Dirección tributaria").fill("Avenida tributaria 40");
+  await tax.getByLabel("Región tributaria").selectOption("13");
+  await tax.getByLabel("Comuna tributaria").selectOption({ label: "Santiago" });
+  await tax.getByLabel("Fecha de inicio de actividades").fill("2020-01-02");
+
+  await taxSave(page).click();
+  expect(state.taxBodies).toHaveLength(0);
+  await legalName.fill("Transportes Cordillera SpA");
+  await taxSave(page).click();
+  expect(state.taxBodies).toHaveLength(0);
+  await declaration.check();
+  await taxSave(page).click();
+  await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+  expect(state.taxBodies).toEqual([{
+    legal_name: "Transportes Cordillera SpA",
+    activity_code: "492300", activity_description: "Transporte especial",
+    tax_address: "Avenida tributaria 40", tax_commune_code: "13101", activity_start_date: "2020-01-02",
+    declares_active_activities: true,
+  }]);
+});
+
+test("editing only a verified company legal name returns it and the publish checklist to pending", async ({ page }) => {
+  const state = await installProfileMocks(page, { role: "company_owner", profile: companyProfile });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const tax = taxForm(page);
+  const publish = main(page).getByRole("button", { name: "Publicar perfil" });
+  await expect(tax.getByText("Verificado", { exact: true })).toBeVisible();
+  await expect(publish).toBeEnabled();
+  await expect(tax.getByLabel("Comuna tributaria")).toHaveValue("13101");
+  await tax.getByLabel("Razón social").fill("Cordillera Transporte SpA");
+  await taxSave(page).click();
+
+  await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("listitem").filter({ hasText: "Datos tributarios verificados" })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  expect(state.taxBodies).toEqual([{
+    legal_name: "Cordillera Transporte SpA",
+    activity_code: verifiedTaxData.activity_code, activity_description: verifiedTaxData.activity_description,
+    tax_address: verifiedTaxData.tax_address, tax_commune_code: verifiedTaxData.tax_commune_code,
+    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true,
+  }]);
+});
+
+test("independent driver sees the rejection, cannot edit identity, and omits legal name", async ({ page }) => {
+  const state = await installProfileMocks(page, {
+    role: "independent_driver",
+    taxData: { ...verifiedTaxData, legal_name: "Dana Test", tax_id: "11111111-1", status: "rejected", rejection_reason: "Confirma la dirección." },
+  });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const tax = taxForm(page);
+  await expect(tax.getByText("Rechazado: Confirma la dirección.", { exact: true })).toBeVisible();
+  await expect(tax.getByLabel("Nombre completo")).toHaveValue("Dana Test");
+  await expect(tax.getByLabel("Nombre completo")).not.toBeEditable();
+  await expect(tax.getByLabel("RUT", { exact: true })).toHaveValue("11111111-1");
+  await expect(tax.getByLabel("RUT", { exact: true })).not.toBeEditable();
+  await expect(tax.getByLabel("Razón social")).toHaveCount(0);
+
+  await tax.getByLabel("Dirección tributaria").fill("Nueva dirección 20");
+  await taxSave(page).click();
+  await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+  expect(state.taxBodies).toEqual([{
+    activity_code: verifiedTaxData.activity_code, activity_description: verifiedTaxData.activity_description,
+    tax_address: "Nueva dirección 20", tax_commune_code: verifiedTaxData.tax_commune_code,
+    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true,
+  }]);
+});
+
+if (process.env.AMIRA_PROVIDER_TAX_SCREENSHOT_DIR) {
+  test("capture provider tax settings at 1440px and 390px", async ({ page }) => {
+    const output = process.env.AMIRA_PROVIDER_TAX_SCREENSHOT_DIR!;
+    mkdirSync(output, { recursive: true });
+    await installProfileMocks(page, {
+      role: "company_owner", profile: companyProfile,
+      taxData: { ...verifiedTaxData, status: "pending", reviewed_at: null },
+    });
+    await signIn(page);
+    await page.goto("/cuenta/perfil");
+    for (const [width, height] of [[1440, 1000], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect(taxForm(page).getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await taxForm(page).screenshot({
+        path: join(output, `provider-tax-${width}.png`),
+        animations: "disabled", caret: "hide",
+        style: "nextjs-portal { display: none }",
+      });
+    }
+  });
+}

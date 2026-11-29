@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { adminDate } from "@/lib/admin/formatters";
+import { adminDate, adminRut } from "@/lib/admin/formatters";
 import { formatClp } from "@/lib/chat-quotations";
 import type { AdminResource, AdminRow } from "@/lib/admin/resources";
 import { adminDetailLayouts, liveLocationSection, type DetailField, type DetailSection } from "@/lib/admin/detail-layouts";
@@ -12,7 +12,7 @@ const enumLabels: Record<string, string> = {
   company: "Empresa", independent_driver: "Conductor independiente", independent: "Independiente",
   active: "Activo", suspended: "Suspendido", blocked: "Bloqueado", disabled: "Deshabilitado",
   in_review: "En revisión", verified: "Verificado", rejected: "Rechazado", missing: "Sin documento",
-  pending: "Pendiente", approved: "Aprobado", paid: "Pagado", completed: "Completado",
+  pending: "Pendiente", not_submitted: "Sin enviar", approved: "Aprobado", paid: "Pagado", completed: "Completado",
   in_progress: "En curso", disputed: "En reclamo", cancelled: "Cancelado", open: "Abierto",
   resolved: "Resuelto", expired: "Expirado", accepted: "Aceptado", revoked: "Revocado",
   simulated: "Simulado", mercado_pago: "Mercado Pago", customer: "Cliente", provider: "Proveedor",
@@ -67,13 +67,13 @@ function FormattedValue({ value, field, row }: { value: unknown; field: DetailFi
   }
   if (field.format === "date") return <>{adminDate(String(value))}</>;
   if (field.format === "money") return <>{formatClp(Number(value))}</>;
-  if (field.format === "rut") return <>{localized(value)}</>;
+  if (field.format === "rut") return <>{adminRut(String(value))}</>;
   if (field.format === "status") return <StatusBadge status={String(value)} label={localized(value)} />;
   if (field.format === "yesno" || typeof value === "boolean" || field.key === "is_exclusive") {
     return <>{field.key === "is_exclusive" ? value ? "Exclusivo" : "Compartido" : localized(value)}</>;
   }
   if (typeof value === "object") return <>—</>;
-  const text = localized(value);
+  const text = String(value);
   if (UUID.test(text)) {
     return <span className="admin-id-cell" title={text}>{text.slice(0, 8)}…<CopyIdentifier label={field.label} value={text} /></span>;
   }
@@ -81,7 +81,8 @@ function FormattedValue({ value, field, row }: { value: unknown; field: DetailFi
 }
 
 function definition(key: string, section: DetailSection, resource: AdminResource): DetailField {
-  const configured = section.fields.find((entry) => typeof entry !== "string" && entry.key === key);
+  const configured = section.recordStatus?.key === key ? section.recordStatus
+    : section.fields.find((entry) => typeof entry !== "string" && entry.key === key);
   return fieldFor(key, resource, typeof configured === "string" ? undefined : configured);
 }
 
@@ -101,14 +102,19 @@ function FieldValue({ name, value, section, resource, row }: {
 
 function DetailSectionView({ section, resource, row }: { section: DetailSection; resource: AdminResource; row: AdminRow }) {
   if (section.record) {
-    const record = row[section.record];
-    if (!record || typeof record !== "object" || Array.isArray(record)) return null;
+    const value = row[section.record];
+    const record = value && typeof value === "object" && !Array.isArray(value) ? value as AdminRow : null;
+    const status = section.recordStatus && row[section.recordStatus.key] != null ? section.recordStatus : null;
+    if (!record && !status) return null;
     return <section className="admin-detail-section" aria-label={section.title}>
       <h3>{section.title}</h3>
-      <dl className="admin-detail-grid">{section.fields.map((entry) => {
-        const field = typeof entry === "string" ? fieldFor(entry, resource) : entry;
-        return <FieldValue key={field.key} name={field.key} value={(record as AdminRow)[field.key]} section={section} resource={resource} row={record as AdminRow} />;
-      })}</dl>
+      <dl className="admin-detail-grid">
+        {status && <FieldValue name={status.key} value={row[status.key]} section={section} resource={resource} row={row} />}
+        {record && section.fields.map((entry) => {
+          const field = typeof entry === "string" ? fieldFor(entry, resource) : entry;
+          return <FieldValue key={field.key} name={field.key} value={record[field.key]} section={section} resource={resource} row={record} />;
+        })}
+      </dl>
     </section>;
   }
 

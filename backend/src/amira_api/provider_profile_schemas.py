@@ -1,9 +1,11 @@
 """Request and response models for the provider profile settings routes."""
 
-from typing import Literal
+from datetime import date, datetime
+import re
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 DESCRIPTION_MAX_LENGTH = 2000
 NAME_MAX_LENGTH = 160
@@ -51,4 +53,57 @@ class ProviderProfileView(BaseModel):
     commune_code: str | None
     service_type_ids: list[UUID]
     published: bool
-    missing: list[Literal["description", "commune", "service_types", "driver_verification"]]
+    missing: list[Literal["description", "commune", "service_types", "driver_verification", "tax_verification"]]
+
+
+TaxReviewStatus = Literal["pending", "verified", "rejected"]
+
+TAX_FIELD_MESSAGES = {
+    "legal_name": "Ingresa la razón social.",
+    "activity_code": "Ingresa un código de giro de seis dígitos.",
+    "activity_description": "Ingresa una descripción del giro de hasta 200 caracteres.",
+    "tax_address": "Ingresa una dirección tributaria de hasta 200 caracteres.",
+    "tax_commune_code": "Selecciona una comuna tributaria válida.",
+    "activity_start_date": "Ingresa una fecha de inicio de actividades válida y no futura.",
+    "declares_active_activities": "Debes declarar que tienes inicio de actividades vigente en el SII.",
+}
+
+
+class ProviderTaxDataUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    legal_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)] | None = None
+    activity_code: str = Field(pattern=r"^[0-9]{6}$")
+    activity_description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    tax_address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    tax_commune_code: str = Field(pattern=COMMUNE_CODE_PATTERN)
+    activity_start_date: date
+    declares_active_activities: Literal[True]
+
+    @field_validator("activity_start_date", mode="before")
+    @classmethod
+    def _iso_date_only(cls, value: object) -> date:
+        if not isinstance(value, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
+            raise ValueError("Expected an ISO calendar date.")
+        return date.fromisoformat(value)
+
+    @field_validator("declares_active_activities", mode="before")
+    @classmethod
+    def _explicit_true_only(cls, value: object) -> bool:
+        if value is not True:
+            raise ValueError("Expected a true declaration.")
+        return True
+
+
+class ProviderTaxDataView(BaseModel):
+    legal_name: str | None
+    tax_id: str | None
+    activity_code: str | None
+    activity_description: str | None
+    tax_address: str | None
+    tax_commune_code: str | None
+    activity_start_date: date | None
+    declares_active_activities: bool
+    status: TaxReviewStatus | None
+    rejection_reason: str | None
+    reviewed_at: datetime | None

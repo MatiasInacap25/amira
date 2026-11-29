@@ -1,7 +1,7 @@
 import type { AdminResource, ResourceField } from "./resources";
 
 export type DetailField = ResourceField & { link?: string; linkKey?: string };
-export type DetailSection = { title: string; fields: (string | DetailField)[]; collection?: string; record?: string };
+export type DetailSection = { title: string; fields: (string | DetailField)[]; collection?: string; record?: string; recordStatus?: DetailField };
 type DetailLayout = { title: string; sections: DetailSection[] };
 
 const group = (title: string, ...fields: DetailSection["fields"]): DetailSection => ({ title, fields });
@@ -37,6 +37,14 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
   "/api/admin/people/providers": { title: "Proveedor", sections: [
     group("Perfil", "kind", "company_tax_id", "published", date("created_at", "Fecha de registro"), field("description", "Descripción")),
     group("Contacto", "owner", "owner_email"), group("Ubicación", "commune_name"),
+    { ...nested("Datos tributarios", "tax_data",
+      field("legal_name", "Razón social o nombre legal"), field("tax_id", "RUT tributario", "rut"),
+      field("activity_code", "Código de giro"), field("activity_description", "Descripción del giro"),
+      field("tax_address", "Dirección tributaria"), field("commune_name", "Comuna tributaria", "location"),
+      field("activity_start_date", "Fecha de inicio de actividades"),
+      field("declares_active_activities", "Declaración de inicio de actividades vigente", "yesno"),
+      date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
+      recordStatus: status("tax_status", "Estado tributario") },
     group("Actividad", "drivers", "vehicles", "services", field("open_services", "Servicios abiertos"), "rating", field("claims", "Reclamos")),
     group("Finanzas", money("paid_out", "Desembolsos recibidos"), status("bank_status", "Cuenta bancaria")),
     recentServices, list("Conductores", "driver_list", link("name", "Nombre", "conductores", "id")),
@@ -85,7 +93,7 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
   ] },
   "/api/admin/operations/requests": { title: "Solicitud", sections: [
     group("Solicitud", "customer", provider, "service_type", field("description", "Descripción"), "requested_at",
-      "created_at", field("is_exclusive", "Exclusivo")),
+      "created_at", "quotes", field("is_exclusive", "Exclusivo")),
     group("Ubicación", "origin", "destination", field("origin_address", "Dirección de origen"), field("destination_address", "Dirección de destino")),
     group("Carga", field("cargo_measurements", "Medidas"), field("estimated_weight", "Peso estimado"), field("estimated_volume", "Volumen estimado")),
     list("Cotizaciones vinculadas", "linked_quotes", link("id", "Cotización", "cotizaciones"),

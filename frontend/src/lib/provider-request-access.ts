@@ -14,15 +14,16 @@ export class ProviderRequestAccessError extends Error {
 }
 
 // Returns the access token of a confirmed, MFA-satisfied session or throws a typed access error.
-export async function currentAccessToken(): Promise<string> {
+export async function currentAccessToken(expectedUserId?: string): Promise<string> {
   const client = createClient();
   const { data: userData, error: userError } = await client.auth.getUser();
   if (userError || !userData.user?.email_confirmed_at) throw new ProviderRequestAccessError("sign-in");
+  if (expectedUserId && userData.user.id !== expectedUserId) throw new ProviderRequestAccessError("session");
   const { data: assurance, error: assuranceError } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assuranceError) throw assuranceError;
   if (!acceptsAssuranceLevel(assurance.currentLevel)) throw new ProviderRequestAccessError("aal2");
   const { data, error } = await client.auth.getSession();
-  if (error || !data.session?.access_token) throw new ProviderRequestAccessError("session");
+  if (error || !data.session?.access_token || (expectedUserId && data.session.user.id !== expectedUserId)) throw new ProviderRequestAccessError("session");
   return data.session.access_token;
 }
 

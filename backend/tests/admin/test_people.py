@@ -103,6 +103,163 @@ def test_provider_detail_exposes_related_records_and_open_count(db, fleet):
     assert row["rating_list"] == []
 
 
+@pytest.fixture
+def tax_admin(db, fleet):
+    from fastapi.testclient import TestClient
+
+    from amira_api.auth import AuthenticatedUser, get_verified_user
+    from amira_api.db import get_db_session
+    from amira_api.main import app
+    from amira_api.models import ServicioDisponible
+    from amira_api.settings import Settings, get_settings
+
+    AdminAuditLog.__table__.create(db.get_bind())
+    ServicioDisponible.__table__.create(db.get_bind())
+    auth = AuthenticatedUser(UUID(USER_ID), "reviewer@example.test", UUID(USER_ID), "aal2", frozenset())
+    settings = Settings(_env_file=None, admin_user_ids={auth.id})
+    app.dependency_overrides.update({
+        get_verified_user: lambda: auth, get_db_session: lambda: db, get_settings: lambda: settings,
+    })
+    try:
+        with TestClient(app) as client:
+            yield client, settings
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _tax_submission(profile):
+    from datetime import date
+
+    profile.legal_name = "Razón social de prueba"
+    profile.activity_code = "492300"
+    profile.activity_description = "Carga terrestre"
+    profile.tax_address = "Calle Privada 10"
+    profile.tax_commune_code = "13101"
+    profile.activity_start_date = date(2020, 1, 2)
+    profile.tax_status = "pending"
+
+
+ADMIN_PROVIDER_PATH = "/api/admin/people/providers"
+
+
+def test_tax_provider_list_filter_and_detail_keep_private_fields_out_of_list_and_csv(tax_admin, db, fleet):
+    from amira_api.clock import utc_now
+    from amira_api.models import Commune, Region
+
+    client, _ = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    key = str(profile.id)
+    profile.public_activated_at = utc_now()
+    db.commit()
+
+    def listed_status(status):
+        response = client.get(ADMIN_PROVIDER_PATH, params={"tax_status": status})
+        assert response.status_code == 200
+        return {item["id"]: item for item in response.json()["items"]}
+
+    assert listed_status("pending")[key]["tax_review_pending"] is False
+    assert key not in listed_status("not_submitted")
+    profile.public_activated_at = None
+    db.commit()
+    assert listed_status("not_submitted")[key]["tax_status"] == "not_submitted"
+
+    db.add(Region(code="13", name="Región Metropolitana", order=13))
+    db.flush()
+    db.add(Commune(code="13144", region_code="13", name="Comuna tributaria"))
+    db.flush()
+    _tax_submission(profile)
+    profile.tax_commune_code = "13144"
+    db.commit()
+    actual = listed_status("pending")[key]
+    assert actual["tax_status"] == "pending" and actual["tax_review_pending"] is True
+    assert not {"tax_data", "tax_address", "legal_name"}.intersection(actual)
+    assert key not in listed_status("verified")
+    assert key not in listed_status("rejected")
+    csv = client.get(f"{ADMIN_PROVIDER_PATH}/export.csv", params={"tax_status": "pending"})
+    assert csv.status_code == 200
+    assert "tax_status" in csv.text
+    assert "tax_review_pending" not in csv.text
+    assert "Calle Privada 10" not in csv.text
+
+    detail = client.get(f"{ADMIN_PROVIDER_PATH}/{key}")
+    assert detail.status_code == 200
+    assert detail.json()["tax_data"]["legal_name"] == "Razón social de prueba"
+    assert detail.json()["tax_data"]["activity_code"] == "492300"
+    assert detail.json()["tax_data"]["tax_address"] == "Calle Privada 10"
+    assert detail.json()["tax_data"]["commune_name"] == "Comuna tributaria"
+    assert detail.json()["tax_data"]["region_name"] == "Región Metropolitana"
+
+
+@pytest.mark.parametrize(("action", "payload", "expected_status", "expected_reason"), [
+    ("approve_tax_data", {}, "verified", None),
+    ("reject_tax_data", {"reason": " X "}, "rejected", "X"),
+    ("reject_tax_data", {"reason": "X" * 500}, "rejected", "X" * 500),
+])
+def test_admin_reviews_submitted_tax_data_and_audits_only_the_review_fields(
+    tax_admin, db, fleet, action, payload, expected_status, expected_reason,
+):
+    from amira_api.clock import utc_now
+
+    client, _ = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    _tax_submission(profile)
+    profile.public_activated_at = utc_now()
+    db.commit()
+    activation = profile.public_activated_at
+    target = f"{ADMIN_PROVIDER_PATH}/{profile.id}/{action}"
+    response = client.post(target, json=payload)
+    assert response.status_code == 200, response.text
+    db.refresh(profile)
+    assert (profile.tax_status, profile.tax_rejection_reason) == (expected_status, expected_reason)
+    assert profile.public_activated_at == activation
+    assert profile.tax_reviewed_at is not None
+
+    audit = db.scalars(select(AdminAuditLog)).one()
+    assert (audit.action, audit.entity_type, audit.entity_id, audit.admin_user_id, audit.reason) == (
+        f"provider.{action}", "provider", str(profile.id), UUID(USER_ID), expected_reason,
+    )
+    assert audit.before == {"tax_status": "pending", "tax_rejection_reason": None, "tax_reviewed_at": None}
+    assert audit.after["tax_status"] == expected_status
+    assert audit.after["tax_rejection_reason"] == expected_reason
+    assert audit.after["tax_reviewed_at"]
+    assert set(audit.after) == set(audit.before)
+    filtered = client.get(ADMIN_PROVIDER_PATH, params={"tax_status": expected_status})
+    assert [row["id"] for row in filtered.json()["items"]] == [str(profile.id)]
+    assert client.post(target, json=payload).status_code == 409
+    assert len(db.scalars(select(AdminAuditLog)).all()) == 1
+
+
+@pytest.mark.parametrize("reason", [None, " ", "X" * 501])
+def test_reject_tax_data_requires_a_reason_without_writing_or_auditing(tax_admin, db, fleet, reason):
+    client, _ = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    _tax_submission(profile)
+    db.commit()
+
+    response = client.post(f"{ADMIN_PROVIDER_PATH}/{profile.id}/reject_tax_data", json={"reason": reason})
+    assert response.status_code == 422
+    if reason is None or not reason.strip():
+        assert response.json()["detail"] == "Ingresa un motivo de 1 a 500 caracteres."
+    else:
+        assert response.json()["detail"][0]["loc"] == ["body", "reason"]
+    db.refresh(profile)
+    assert (profile.tax_status, profile.tax_rejection_reason, profile.tax_reviewed_at) == ("pending", None, None)
+    assert db.scalars(select(AdminAuditLog)).first() is None
+
+
+def test_admin_cannot_approve_unsent_tax_data_and_non_admin_cannot_access_it(tax_admin, db, fleet):
+    client, settings = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    target = f"{ADMIN_PROVIDER_PATH}/{profile.id}"
+    assert client.post(f"{target}/approve_tax_data", json={}).status_code == 409
+    assert db.scalars(select(AdminAuditLog)).first() is None
+
+    settings.admin_user_ids = set()
+    assert client.get(ADMIN_PROVIDER_PATH, params={"tax_status": "pending"}).status_code == 403
+    assert client.get(target).status_code == 403
+    assert client.post(f"{target}/approve_tax_data", json={}).status_code == 403
+
+
 def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
     from amira_api.admin.listing import ListFilters
     from amira_api.admin.people_routes import download_people, list_people, person
@@ -132,4 +289,5 @@ def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
     assert location(page["items"][0]) == ("13123", "Providencia", "Región Metropolitana")
     assert location(person("providers", profile.id, db)) == location(page["items"][0])
     header = download_people("providers", db, ListFilters(region="13")).body.decode("utf-8-sig").splitlines()[0]
-    assert header.endswith(",commune_code")
+    assert header.endswith(",commune_code,tax_status")
+    assert "commune_name" not in header and "region_name" not in header

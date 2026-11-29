@@ -4,6 +4,7 @@ Only the owner of a provider ``Perfil`` (company owner or independent driver) ma
 company-employed drivers, and accounts without a profile get 403 on every profile route.
 """
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from amira_api.auth import AuthenticatedUser, get_current_user, get_verified_user
+from amira_api.clock import utc_now
 from amira_api.db import get_db_session
 from amira_api.main import app
 from amira_api.settings import Settings, get_settings
@@ -94,7 +96,8 @@ def scenario(db: Session):
     independent = user(INDEPENDENT_AUTH, "Dana", "independent_driver")
     user(CLIENT_AUTH, "Casey", "client")
     user(COMPANY_DRIVER_AUTH, "Eli", "company_driver")
-    company = Perfil(id=uuid4(), owner_user_id=owner.id, name="Transportes Norte", kind="company",
+    independent.national_id = "11111111-1"
+    company = Perfil(id=uuid4(), owner_user_id=owner.id, name="Transportes Norte", kind="company", company_tax_id="76111222-3",
                      role_id=profile_roles["company"].id)
     solo = Perfil(id=uuid4(), owner_user_id=independent.id, name="Dana Fletes", kind="independent_driver",
                   role_id=profile_roles["independent_driver"].id)
@@ -128,7 +131,13 @@ def _without(body: dict, *fields: str) -> dict:
     return {key: value for key, value in body.items() if key not in fields}
 
 
-def _save_and_publish_company(call):
+def _verify_tax(db, profile):
+    profile.tax_status = "verified"
+    db.commit()
+
+
+def _save_and_publish_company(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     assert call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
     assert call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH).status_code == 200
 
@@ -157,7 +166,7 @@ def test_get_profile_returns_shape_and_every_missing_item_for_a_new_company(call
         "commune_code": None,
         "service_type_ids": [],
         "published": False,
-        "missing": ["description", "commune", "service_types"],
+        "missing": ["description", "commune", "service_types", "tax_verification"],
     }
 
 
@@ -171,7 +180,7 @@ def test_put_profile_saves_fields_and_replaces_service_rows(call, db, scenario):
 
     assert response.status_code == 200
     assert response.json()["service_type_ids"] == [str(SERVICE_MOVING), str(SERVICE_FLATBED)]
-    assert response.json()["missing"] == []
+    assert response.json()["missing"] == ["tax_verification"]
     db.refresh(company)
     assert company.name == "Transportes Sur"
     assert company.description == "Fletes en Santiago"
@@ -189,7 +198,7 @@ def test_put_profile_saves_fields_and_replaces_service_rows(call, db, scenario):
 @pytest.mark.parametrize("omitted", ["description", "commune_code", "service_type_ids", "name"])
 def test_put_profile_rejects_an_omitted_field_without_clearing_saved_data(call, db, scenario, omitted):
     company = scenario["company"]
-    _save_and_publish_company(call)
+    _save_and_publish_company(call, db, scenario)
 
     response = call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_without(_profile_body(), omitted))
 
@@ -216,7 +225,7 @@ def test_put_profile_saves_an_independent_driver_without_a_name(call, db, scenar
 
 def test_put_profile_rejects_explicit_null_company_name_without_writing(call, db, scenario):
     company = scenario["company"]
-    _save_and_publish_company(call)
+    _save_and_publish_company(call, db, scenario)
 
     response = call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(name=None))
 
@@ -240,7 +249,7 @@ def test_put_profile_keeps_today_behavior_for_null_name_on_independent_driver(ca
 
 def test_explicit_nulls_and_empty_service_list_still_save_as_a_draft(call, db, scenario):
     company = scenario["company"]
-    _save_and_publish_company(call)
+    _save_and_publish_company(call, db, scenario)
 
     response = call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(
         description=None,
@@ -359,12 +368,13 @@ def test_publish_reports_every_missing_item_in_order(call, db, scenario):
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
 
     assert response.status_code == 422
-    assert response.json()["detail"]["missing"] == ["description", "commune", "service_types"]
+    assert response.json()["detail"]["missing"] == ["description", "commune", "service_types", "tax_verification"]
     db.refresh(scenario["company"])
     assert scenario["company"].public_activated_at is None
 
 
 def test_publish_reports_only_the_missing_commune(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(commune_code=None))
 
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
@@ -374,6 +384,7 @@ def test_publish_reports_only_the_missing_commune(call, db, scenario):
 
 
 def test_publish_sets_activation_once_and_keeps_the_original_timestamp(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     assert call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
 
     first = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
@@ -391,6 +402,7 @@ def test_publish_sets_activation_once_and_keeps_the_original_timestamp(call, db,
 
 
 def test_publish_requires_a_description(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(description=None))
 
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
@@ -400,6 +412,7 @@ def test_publish_requires_a_description(call, db, scenario):
 
 
 def test_whitespace_only_description_counts_as_missing(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     saved = call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(description="   "))
 
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
@@ -411,6 +424,7 @@ def test_whitespace_only_description_counts_as_missing(call, db, scenario):
 
 
 def test_publish_requires_at_least_one_service_type(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body(service_type_ids=[]))
 
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
@@ -425,6 +439,7 @@ def test_publish_requires_at_least_one_service_type(call, db, scenario):
     _profile_body(service_type_ids=[]),
 ])
 def test_put_that_leaves_published_profile_incomplete_unpublishes_it(call, db, scenario, incomplete_body):
+    _verify_tax(db, scenario["company"])
     assert call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
     assert call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH).status_code == 200
 
@@ -438,6 +453,7 @@ def test_put_that_leaves_published_profile_incomplete_unpublishes_it(call, db, s
 
 
 def test_complete_put_keeps_a_published_profile_published_with_its_timestamp(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body())
     call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
     db.refresh(scenario["company"])
@@ -501,6 +517,7 @@ def test_aal1_session_is_forbidden_on_every_profile_route(db, scenario, method, 
 
 
 def test_unpublish_clears_activation(call, db, scenario):
+    _verify_tax(db, scenario["company"])
     call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body())
     call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
 
@@ -559,6 +576,7 @@ def test_put_profile_keeps_existing_hidden_link_when_saving_other_changes(call, 
 # Driver verification (odd/tasks/verificacion-conductores-verifik.md, S3)
 
 def test_an_unverified_independent_driver_cannot_publish_a_complete_profile(call, db, scenario):
+    _verify_tax(db, scenario["solo"])
     assert call("PUT", "/api/provider/profile", as_auth_id=INDEPENDENT_AUTH, json=_without(_profile_body(), "name")).status_code == 200
 
     response = call("POST", "/api/provider/profile/publish", as_auth_id=INDEPENDENT_AUTH)
@@ -570,6 +588,7 @@ def test_an_unverified_independent_driver_cannot_publish_a_complete_profile(call
 
 
 def test_a_verified_independent_driver_publishes_and_reports_nothing_missing(call, db, scenario):
+    _verify_tax(db, scenario["solo"])
     verify_driver(db, scenario["solo"].owner_user_id)
     db.commit()
     call("PUT", "/api/provider/profile", as_auth_id=INDEPENDENT_AUTH, json=_without(_profile_body(), "name"))
@@ -581,6 +600,147 @@ def test_a_verified_independent_driver_publishes_and_reports_nothing_missing(cal
 
 
 def test_company_publication_does_not_depend_on_driver_verification(call, db, scenario):
-    _save_and_publish_company(call)
+    _save_and_publish_company(call, db, scenario)
     db.refresh(scenario["company"])
     assert scenario["company"].public_activated_at is not None
+
+
+TAX_PATH = "/api/provider/profile/tax-data"
+
+
+def _tax_body(**overrides):
+    return {
+        "legal_name": "Transportes Norte SpA",
+        "activity_code": "492300",
+        "activity_description": "Transporte de carga por carretera",
+        "tax_address": "Avenida Test 123",
+        "tax_commune_code": COMMUNE_PROVIDENCIA,
+        "activity_start_date": "2025-02-01",
+        "declares_active_activities": True,
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize("auth_id", [CLIENT_AUTH, COMPANY_DRIVER_AUTH, UNKNOWN_AUTH])
+def test_tax_data_is_owner_only(call, scenario, auth_id):
+    assert call("GET", TAX_PATH, as_auth_id=auth_id).status_code == 403
+    assert call("PUT", TAX_PATH, as_auth_id=auth_id, json=_tax_body()).status_code == 403
+
+
+@pytest.mark.parametrize(("auth_id", "field", "value", "message"), [
+    (OWNER_AUTH, "legal_name", None, "Ingresa la razón social."),
+    (INDEPENDENT_AUTH, "legal_name", "No corresponde", "La razón social solo corresponde a empresas."),
+    (INDEPENDENT_AUTH, "legal_name", None, "La razón social solo corresponde a empresas."),
+    (OWNER_AUTH, "activity_code", "49230x", "Ingresa un código de giro de seis dígitos."),
+    (OWNER_AUTH, "activity_description", " ", "Ingresa una descripción del giro de hasta 200 caracteres."),
+    (OWNER_AUTH, "tax_address", " ", "Ingresa una dirección tributaria de hasta 200 caracteres."),
+    (OWNER_AUTH, "tax_commune_code", "00000", "Selecciona una comuna tributaria válida."),
+    (OWNER_AUTH, "activity_start_date", "tomorrow", "Ingresa una fecha de inicio de actividades válida y no futura."),
+    (OWNER_AUTH, "declares_active_activities", False, "Debes declarar que tienes inicio de actividades vigente en el SII."),
+    (OWNER_AUTH, "declares_active_activities", "true", "Debes declarar que tienes inicio de actividades vigente en el SII."),
+])
+def test_tax_data_invalid_field_has_spanish_detail_and_does_not_write(call, scenario, auth_id, field, value, message):
+    before = call("GET", TAX_PATH, as_auth_id=auth_id).json()
+    response = call("PUT", TAX_PATH, as_auth_id=auth_id, json=_tax_body(**{field: value}))
+    assert response.status_code == 422
+    assert response.json()["detail"] == [{"loc": ["body", field], "msg": message, "type": "value_error"}]
+    assert call("GET", TAX_PATH, as_auth_id=auth_id).json() == before
+
+
+def test_company_must_supply_legal_name_and_cannot_replace_its_tax_id(call, scenario):
+    missing = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_without(_tax_body(), "legal_name"))
+    assert missing.status_code == 422
+    assert missing.json()["detail"][0]["loc"] == ["body", "legal_name"]
+    forged = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(tax_id="11111111-1"))
+    assert forged.status_code == 422
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["tax_id"] == "76111222-3"
+
+
+def test_tax_activity_start_date_cannot_be_in_the_future(call, scenario):
+    future = (utc_now().date() + timedelta(days=2)).isoformat()
+    response = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(activity_start_date=future))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "activity_start_date"]
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["status"] is None
+
+
+def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario):
+    company = scenario["company"]
+    unsent = call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()
+    assert (unsent["legal_name"], unsent["status"], unsent["declares_active_activities"]) == (None, None, False)
+
+    created = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body())
+    assert created.status_code == 200, created.text
+    assert created.json() == _tax_body(
+        tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+    )
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == created.json()
+
+    for status, reason in [("verified", None), ("rejected", "Motivo anterior")]:
+        company.tax_status = status
+        company.tax_rejection_reason = reason
+        company.tax_reviewed_at = utc_now()
+        db.commit()
+        edited = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(tax_address="Otra 456"))
+        assert edited.status_code == 200, edited.text
+        assert edited.json() == _tax_body(
+            tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+        )
+        db.refresh(company)
+        assert company.tax_address == "Otra 456"
+        assert (company.tax_status, company.tax_rejection_reason, company.tax_reviewed_at) == ("pending", None, None)
+
+
+def test_changing_only_verified_company_legal_name_resets_review(call, db, scenario):
+    body = _tax_body()
+    assert call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=body).status_code == 200
+    company = scenario["company"]
+    company.tax_status = "verified"
+    company.tax_reviewed_at = utc_now()
+    db.commit()
+    previous = call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()
+    assert "tax_verification" not in call("GET", "/api/provider/profile", as_auth_id=OWNER_AUTH).json()["missing"]
+
+    response = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json={**body, "legal_name": "Razón social corregida"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {**previous, "legal_name": "Razón social corregida", "status": "pending", "reviewed_at": None}
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == response.json()
+    db.refresh(company)
+    assert (company.legal_name, company.tax_status, company.tax_reviewed_at) == ("Razón social corregida", "pending", None)
+    assert "tax_verification" in call("GET", "/api/provider/profile", as_auth_id=OWNER_AUTH).json()["missing"]
+
+
+def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, scenario):
+    response = call("PUT", TAX_PATH, as_auth_id=INDEPENDENT_AUTH, json=_without(_tax_body(), "legal_name"))
+    assert response.status_code == 200, response.text
+    assert response.json() == _tax_body(
+        legal_name="Dana Test", tax_id="11111111-1", status="pending", rejection_reason=None, reviewed_at=None,
+    )
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["status"] is None
+
+
+def test_publication_requires_verified_tax_but_does_not_unpublish_a_legacy_profile(call, db, scenario):
+    company = scenario["company"]
+    path = "/api/provider/profile/publish"
+    assert call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
+    for status in (None, "pending", "rejected"):
+        company.tax_status = status
+        db.commit()
+        result = call("POST", path, as_auth_id=OWNER_AUTH)
+        assert result.status_code == 422
+        assert result.json()["detail"]["missing"] == ["tax_verification"]
+        db.refresh(company)
+        assert company.public_activated_at is None
+
+    _verify_tax(db, company)
+    assert call("POST", path, as_auth_id=OWNER_AUTH).json()["published"] is True
+    db.refresh(company)
+    activation = company.public_activated_at
+    company.tax_status = None  # A profile already public when the additive migration ran.
+    db.commit()
+    edited = call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body())
+    assert edited.json()["published"] is True
+    assert edited.json()["missing"] == ["tax_verification"]
+    assert call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body()).status_code == 200
+    db.refresh(company)
+    assert company.public_activated_at == activation

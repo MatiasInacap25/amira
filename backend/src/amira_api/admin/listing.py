@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -32,6 +33,7 @@ class ListFilters(BaseModel):
     region: str | None = Field(None, max_length=20)
     verification: str | None = Field(None, max_length=50)
     published: bool | None = None
+    tax_status: Literal["pending", "verified", "rejected", "not_submitted"] | None = None
     has_claim: bool | None = None
     matches: bool | None = None
     visible: bool | None = None

@@ -12,17 +12,27 @@ def test_provider_owner_only_routes(api, headers, actor):
     assert api.post('/api/provider/profile/publish', headers=headers(actor)).status_code == 403
 
 
-def test_profile_draft_publish_and_unpublish(api, headers, seed):
+def test_profile_draft_publish_and_unpublish(api, headers, seed, db):
     """odd/tasks/panel-proveedores.md S3: incomplete PUT auto-unpublishes; publish saves visibility only when complete."""
     body = {'description': None, 'commune_code': None, 'service_type_ids': [], 'name': 'Blackbox provider'}
     saved = api.put('/api/provider/profile', headers=headers('owner'), json=body)
     assert saved.status_code == 200, saved.text
     assert saved.json()['published'] is False
-    assert saved.json()['missing'] == ['description', 'commune', 'service_types']
+    assert saved.json()['missing'] == ['description', 'commune', 'service_types', 'tax_verification']
     assert api.post('/api/provider/profile/publish', headers=headers('owner')).status_code == 422
     assert seed['owner']['profile'] not in {item['profileId'] for item in api.get('/api/services').json()['items']}
     complete = body | {'description': 'Transport provider', 'commune_code': '13101', 'service_type_ids': [seed['service_type']]}
     assert api.put('/api/provider/profile', headers=headers('owner'), json=complete).status_code == 200
+    assert api.post('/api/provider/profile/publish', headers=headers('owner')).json()['detail']['missing'] == ['tax_verification']
+    saved = api.put('/api/provider/profile/tax-data', headers=headers('owner'), json={
+        "legal_name": "Blackbox transportes SpA", "activity_code": "492300",
+        "activity_description": "Transporte de carga por carretera", "tax_address": "Calle de prueba 10",
+        "tax_commune_code": "13101", "activity_start_date": "2025-01-01", "declares_active_activities": True,
+    })
+    assert saved.status_code == 200 and saved.json()['status'] == 'pending', saved.text
+    db.execute(
+        """UPDATE "Perfil" SET "Estado_Tributario" = 'verified' WHERE "ID" = %s""", (seed['owner']['profile'],),
+    )
     assert api.post('/api/provider/profile/publish', headers=headers('owner')).json()['published'] is True
     assert seed['owner']['profile'] in {item['profileId'] for item in api.get('/api/services').json()['items']}
     assert api.post('/api/provider/profile/unpublish', headers=headers('owner')).json()['published'] is False

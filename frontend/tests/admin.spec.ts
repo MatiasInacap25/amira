@@ -310,6 +310,8 @@ test("provider details group localized fields, expose copy, and fit on a phone",
   const drawer = page.getByRole("dialog", { name: "Transportista de prueba" });
   await expect(drawer.getByText("Activo", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
+  await expect.soft(drawer.getByText("dispatch_ops@example.test", { exact: true })).toBeVisible();
+  await expect.soft(drawer.getByRole("region", { name: "Datos tributarios" }).getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
   const location = drawer.getByRole("region", { name: "Ubicación" });
   await expect(location).toContainText("Providencia, Región Metropolitana");
   await expect(drawer).not.toContainText("13123");
@@ -443,6 +445,65 @@ test("admin layout fits the phone viewport and scrolls wide tables locally", asy
       }
     }
   }
+});
+
+test("admin filters provider tax data and sends approval and rejection with a reason", async ({ page, context }) => {
+  await login(context, true);
+  const submitted: { action: string; body: unknown }[] = [];
+  await page.route("**/api/admin/people/providers/provider-1/*_tax_data", async (route) => {
+    const action = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    submitted.push({ action, body: route.request().postDataJSON() });
+    await route.fulfill({ json: { status: "updated" } });
+  });
+  await page.goto("/admin/proveedores");
+  await expect(page.getByRole("columnheader", { name: "Datos tributarios" })).toBeVisible();
+  const filter = page.getByRole("combobox", { name: "Datos tributarios" });
+  await filter.selectOption("pending");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/tax_status=pending/);
+  await expect(page.getByText("Transportista sin enviar")).toHaveCount(0);
+  const provider = page.getByRole("button", { name: "Transportista tributario", exact: true });
+  await expect(page.getByRole("row").filter({ has: provider }).getByText("Pendiente", { exact: true })).toBeVisible();
+  await provider.click();
+  const drawer = page.getByRole("dialog", { name: "Transportista tributario" });
+  await expect(drawer.getByRole("heading", { name: "Datos tributarios" })).toBeVisible();
+  const tax = drawer.getByRole("region", { name: "Datos tributarios" });
+  await expect(tax.getByText("Transportes Tributarios SpA")).toBeVisible();
+  await expect(tax.getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
+  await expect(tax.getByText("76.111.222-3", { exact: true })).toBeVisible();
+  await expect(tax.getByText("2021-06-01", { exact: true })).toBeVisible();
+  await expect.soft(tax.getByText("TRANSPORTE_CARGA", { exact: true })).toBeVisible();
+  await expect.soft(tax.getByText("Santiago, Región Metropolitana", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(drawer).not.toBeVisible();
+
+  const menu = page.getByLabel("Acciones: Transportista tributario");
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Aprobar datos tributarios" }).click();
+  const approve = page.getByRole("dialog", { name: "Aprobar datos tributarios: Transportista tributario" });
+  await approve.getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => submitted).toEqual([{ action: "approve_tax_data", body: {} }]);
+  await expect(approve).not.toBeVisible();
+
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Rechazar datos tributarios" }).click();
+  const reject = page.getByRole("dialog", { name: "Rechazar datos tributarios: Transportista tributario" });
+  await reject.getByRole("button", { name: "Confirmar" }).click();
+  expect(submitted).toHaveLength(1);
+  await reject.getByLabel("Motivo").fill("X");
+  await reject.getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => submitted).toEqual([
+    { action: "approve_tax_data", body: {} },
+    { action: "reject_tax_data", body: { reason: "X" } },
+  ]);
+});
+
+test("request details preserve an explicit zero quotation count", async ({ page, context }) => {
+  await login(context, true);
+  await page.goto("/admin/solicitudes?detail=request-1");
+  const drawer = page.getByRole("dialog");
+  const summary = drawer.getByRole("region", { name: "Solicitud", exact: true });
+  await expect(summary.getByText("N° cotizaciones", { exact: true }).locator("+ dd")).toHaveText("0");
 });
 
 test("document rejection requires a reason and opens the next pending document", async ({ page, context }) => {

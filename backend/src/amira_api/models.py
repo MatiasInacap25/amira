@@ -159,6 +159,8 @@ class Perfil(Base):
         Index("uq_perfil_rut_empresa", text('"Rut_Empresa"'), unique=True, postgresql_where=text('"Rut_Empresa" IS NOT NULL')),
         CheckConstraint("length(trim(\"Rut_Empresa\")) > 0 OR \"Rut_Empresa\" IS NULL", name="ck_perfil_company_tax_id_nonblank"),
         CheckConstraint("kind IN ('company', 'independent_driver')", name="ck_perfil_kind_allowed"),
+        CheckConstraint("\"Estado_Tributario\" IN ('pending', 'verified', 'rejected')", name="ck_perfil_tax_status"),
+        CheckConstraint("\"Razon_Social\" IS NULL OR kind = 'company'", name="ck_perfil_tax_legal_name_company"),
     )
 
     id: Mapped[UUID] = mapped_column("ID", Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
@@ -173,6 +175,17 @@ class Perfil(Base):
     commune_code: Mapped[str | None] = mapped_column("Codigo_Comuna", ForeignKey("Comunas.Codigo", ondelete="RESTRICT"), index=True)
     registered_at: Mapped[datetime] = mapped_column("fecha_registro", DateTime(timezone=True), nullable=False, server_default=func.now())
     company_tax_id: Mapped[str | None] = mapped_column("Rut_Empresa", String(16))
+    legal_name: Mapped[str | None] = mapped_column("Razon_Social", String(160))
+    activity_code: Mapped[str | None] = mapped_column("Giro_Codigo", String(6))
+    activity_description: Mapped[str | None] = mapped_column("Giro_Descripcion", String(200))
+    tax_address: Mapped[str | None] = mapped_column("Direccion_Tributaria", String(200))
+    tax_commune_code: Mapped[str | None] = mapped_column(
+        "Codigo_Comuna_Tributaria", ForeignKey("Comunas.Codigo", name="fk_perfil_tax_commune", ondelete="RESTRICT"),
+    )
+    activity_start_date: Mapped[date | None] = mapped_column("Fecha_Inicio_Actividades", Date)
+    tax_status: Mapped[str | None] = mapped_column("Estado_Tributario", String(20))
+    tax_rejection_reason: Mapped[str | None] = mapped_column("Motivo_Rechazo_Tributario", String(500))
+    tax_reviewed_at: Mapped[datetime | None] = mapped_column("Fecha_Revision_Tributaria", DateTime(timezone=True))
     kind: Mapped[str] = mapped_column("kind", String(32), nullable=False)
     public_activated_at: Mapped[datetime | None] = mapped_column("public_activated_at", DateTime(timezone=True))
 
