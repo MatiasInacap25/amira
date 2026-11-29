@@ -691,6 +691,25 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
         assert (company.tax_status, company.tax_rejection_reason, company.tax_reviewed_at) == ("pending", None, None)
 
 
+def test_changing_only_verified_company_legal_name_resets_review(call, db, scenario):
+    body = _tax_body()
+    assert call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=body).status_code == 200
+    company = scenario["company"]
+    company.tax_status = "verified"
+    company.tax_reviewed_at = utc_now()
+    db.commit()
+    previous = call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()
+    assert "tax_verification" not in call("GET", "/api/provider/profile", as_auth_id=OWNER_AUTH).json()["missing"]
+
+    response = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json={**body, "legal_name": "Razón social corregida"})
+    assert response.status_code == 200, response.text
+    assert response.json() == {**previous, "legal_name": "Razón social corregida", "status": "pending", "reviewed_at": None}
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == response.json()
+    db.refresh(company)
+    assert (company.legal_name, company.tax_status, company.tax_reviewed_at) == ("Razón social corregida", "pending", None)
+    assert "tax_verification" in call("GET", "/api/provider/profile", as_auth_id=OWNER_AUTH).json()["missing"]
+
+
 def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, scenario):
     response = call("PUT", TAX_PATH, as_auth_id=INDEPENDENT_AUTH, json=_without(_tax_body(), "legal_name"))
     assert response.status_code == 200, response.text

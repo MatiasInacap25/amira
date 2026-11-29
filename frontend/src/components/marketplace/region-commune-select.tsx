@@ -16,6 +16,7 @@ type Props = {
   optional?: boolean;
   regionLabel?: string;
   communeLabel?: string;
+  deriveRegionFromCommune?: boolean;
 };
 
 const LOCATIONS_STALE_TIME = 60 * 60 * 1000;
@@ -28,6 +29,7 @@ export function RegionCommuneSelect({
   optional = false,
   regionLabel = "Región",
   communeLabel = "Comuna",
+  deriveRegionFromCommune = false,
 }: Props) {
   const locationsQuery = useQuery({
     queryKey: ["locations"],
@@ -37,7 +39,11 @@ export function RegionCommuneSelect({
   });
 
   const regions = locationsQuery.data?.regions ?? [];
-  const selectedRegion = regions.find((region) => region.code === value.regionCode);
+  const selectedRegion = value.regionCode
+    ? regions.find((region) => region.code === value.regionCode)
+    : deriveRegionFromCommune
+      ? regions.find((region) => region.communes.some(({ code }) => code === value.communeCode))
+      : undefined;
   const communes = selectedRegion?.communes ?? [];
   const regionId = `${idPrefix}-region`;
   const communeId = `${idPrefix}-commune`;
@@ -52,7 +58,7 @@ export function RegionCommuneSelect({
           id={regionId}
           onChange={(event) => onChange({ regionCode: event.target.value, communeCode: "" })}
           required={required}
-          value={value.regionCode}
+          value={selectedRegion?.code ?? value.regionCode}
         >
           <option value="">{optional ? "Todas las regiones" : "Elige una región"}</option>
           {regions.map((region) => <option key={region.code} value={region.code}>{region.name}</option>)}
@@ -63,7 +69,7 @@ export function RegionCommuneSelect({
         <select
           disabled={!selectedRegion}
           id={communeId}
-          onChange={(event) => onChange({ regionCode: value.regionCode, communeCode: event.target.value })}
+          onChange={(event) => onChange({ regionCode: selectedRegion?.code ?? value.regionCode, communeCode: event.target.value })}
           required={required}
           value={value.communeCode}
         >
