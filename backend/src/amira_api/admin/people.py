@@ -11,7 +11,7 @@ from amira_api.clock import utc_now
 from amira_api.invitation_routes import _invitation_status
 from amira_api.models import (
     Commune, Conductor, CuentaDesembolso, Desembolso, DriverInvitation, FormularioServicio, Pago, Perfil, Reclamo, Reembolso,
-    RolUsuario, Servicio, ServicioAsignacion, ServicioDisponible, TipoConductor, Usuario, Valoracion,
+    Region, RolUsuario, Servicio, ServicioAsignacion, ServicioDisponible, TipoConductor, Usuario, Valoracion,
     Vehiculo, VerificacionIdentidad,
 )
 from amira_api.payment_service import APPROVED
@@ -79,7 +79,7 @@ def customers(filters):
     return _filtered(q, status, Usuario.registered_at, filters)
 
 
-def providers(filters):
+def providers(filters, *, location_names=True):
     status = _status(Perfil.suspended_at, "suspended")
     avg = select(func.avg(Valoracion.rating)).join(Servicio, Servicio.id == Valoracion.service_id).where(
         Servicio.profile_id == Perfil.id, Valoracion.hidden_at.is_(None)).correlate(Perfil).scalar_subquery()
@@ -92,7 +92,8 @@ def providers(filters):
                _count(Servicio, (Servicio.profile_id == Perfil.id) & Servicio.status.in_(
                    ("confirmed", "in_progress", "disputed"))).label("open_services"),
                Perfil.description, Perfil.commune_code
-               ).join(Usuario, Usuario.id == Perfil.owner_user_id).where(
+               ).join(Usuario, Usuario.id == Perfil.owner_user_id).outerjoin(
+                   Commune, Commune.code == Perfil.commune_code).where(
         Perfil.kind.in_(("company", "independent_driver")), contains(filters.q, Perfil.name, Perfil.company_tax_id, Usuario.email),
     )
     if filters.kind:
@@ -100,7 +101,10 @@ def providers(filters):
     if filters.published is not None:
         q = q.where(Perfil.public_activated_at.is_not(None) if filters.published else Perfil.public_activated_at.is_(None))
     if filters.region:
-        q = q.join(Commune, Commune.code == Perfil.commune_code).where(Commune.region_code == filters.region)
+        q = q.where(Commune.region_code == filters.region)
+    if location_names:
+        q = q.add_columns(Commune.name.label("commune_name"), Region.name.label("region_name")).outerjoin(
+            Region, Region.code == Commune.region_code)
     return _filtered(q, status, Perfil.registered_at, filters)
 
 

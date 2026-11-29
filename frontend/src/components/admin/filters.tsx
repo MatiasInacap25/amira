@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadAdminCsv } from "@/lib/admin/client";
 import { type AdminFilters, writeFilters } from "@/lib/admin/query";
+import { LocationSelect } from "./location-select";
 
 export type FilterField = {
   key: string;
   label: string;
-  type?: "text" | "date" | "number";
+  type?: "text" | "date" | "number" | "region";
   options?: readonly { value: string; label: string }[];
 };
 
@@ -33,7 +34,9 @@ export function Filters({ filters, fields, exportPath, filename, initial }: {
   const hasDisclosure = fields.length > 5;
   const mainFields = hasDisclosure ? fields.filter(isPrimary) : fields;
   const moreFields = hasDisclosure ? fields.filter((field) => !isPrimary(field)) : [];
-  const renderField = ({ key, label, type, options }: FilterField) => (
+  const renderField = ({ key, label, type, options }: FilterField) => type === "region"
+    ? <LocationSelect key={key} name={key} label={label} initialValue={filters[key] ?? ""} kind="region" emptyLabel="Todas" />
+    : (
     <label key={key}>{label}
       {options ? <select className="admin-input" name={key} defaultValue={filters[key] ?? ""}>
         <option value="">Todos</option>{options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
