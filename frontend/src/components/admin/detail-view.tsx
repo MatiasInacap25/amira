@@ -73,7 +73,7 @@ function FormattedValue({ value, field, row }: { value: unknown; field: DetailFi
     return <>{field.key === "is_exclusive" ? value ? "Exclusivo" : "Compartido" : localized(value)}</>;
   }
   if (typeof value === "object") return <>—</>;
-  const text = localized(value);
+  const text = String(value);
   if (UUID.test(text)) {
     return <span className="admin-id-cell" title={text}>{text.slice(0, 8)}…<CopyIdentifier label={field.label} value={text} /></span>;
   }
@@ -102,15 +102,17 @@ function FieldValue({ name, value, section, resource, row }: {
 
 function DetailSectionView({ section, resource, row }: { section: DetailSection; resource: AdminResource; row: AdminRow }) {
   if (section.record) {
-    const record = row[section.record];
-    if (!record || typeof record !== "object" || Array.isArray(record)) return null;
+    const value = row[section.record];
+    const record = value && typeof value === "object" && !Array.isArray(value) ? value as AdminRow : null;
+    const status = section.recordStatus && row[section.recordStatus.key] != null ? section.recordStatus : null;
+    if (!record && !status) return null;
     return <section className="admin-detail-section" aria-label={section.title}>
       <h3>{section.title}</h3>
       <dl className="admin-detail-grid">
-        {section.recordStatus && <FieldValue name={section.recordStatus.key} value={row[section.recordStatus.key]} section={section} resource={resource} row={row} />}
-        {section.fields.map((entry) => {
+        {status && <FieldValue name={status.key} value={row[status.key]} section={section} resource={resource} row={row} />}
+        {record && section.fields.map((entry) => {
           const field = typeof entry === "string" ? fieldFor(entry, resource) : entry;
-          return <FieldValue key={field.key} name={field.key} value={(record as AdminRow)[field.key]} section={section} resource={resource} row={record as AdminRow} />;
+          return <FieldValue key={field.key} name={field.key} value={record[field.key]} section={section} resource={resource} row={record} />;
         })}
       </dl>
     </section>;

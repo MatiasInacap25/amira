@@ -144,6 +144,7 @@ ADMIN_PROVIDER_PATH = "/api/admin/people/providers"
 
 def test_tax_provider_list_filter_and_detail_keep_private_fields_out_of_list_and_csv(tax_admin, db, fleet):
     from amira_api.clock import utc_now
+    from amira_api.models import Commune, Region
 
     client, _ = tax_admin
     profile = db.get(Perfil, fleet.service_a.profile_id)
@@ -162,7 +163,12 @@ def test_tax_provider_list_filter_and_detail_keep_private_fields_out_of_list_and
     db.commit()
     assert listed_status("not_submitted")[key]["tax_status"] == "not_submitted"
 
+    db.add(Region(code="13", name="Región Metropolitana", order=13))
+    db.flush()
+    db.add(Commune(code="13144", region_code="13", name="Comuna tributaria"))
+    db.flush()
     _tax_submission(profile)
+    profile.tax_commune_code = "13144"
     db.commit()
     actual = listed_status("pending")[key]
     assert actual["tax_status"] == "pending" and actual["tax_review_pending"] is True
@@ -180,6 +186,8 @@ def test_tax_provider_list_filter_and_detail_keep_private_fields_out_of_list_and
     assert detail.json()["tax_data"]["legal_name"] == "Razón social de prueba"
     assert detail.json()["tax_data"]["activity_code"] == "492300"
     assert detail.json()["tax_data"]["tax_address"] == "Calle Privada 10"
+    assert detail.json()["tax_data"]["commune_name"] == "Comuna tributaria"
+    assert detail.json()["tax_data"]["region_name"] == "Región Metropolitana"
 
 
 @pytest.mark.parametrize(("action", "payload", "expected_status", "expected_reason"), [

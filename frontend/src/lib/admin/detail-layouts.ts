@@ -40,7 +40,7 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
     { ...nested("Datos tributarios", "tax_data",
       field("legal_name", "Razón social o nombre legal"), field("tax_id", "RUT tributario", "rut"),
       field("activity_code", "Código de giro"), field("activity_description", "Descripción del giro"),
-      field("tax_address", "Dirección tributaria"), field("tax_commune_code", "Código de comuna tributaria"),
+      field("tax_address", "Dirección tributaria"), field("commune_name", "Comuna tributaria", "location"),
       field("activity_start_date", "Fecha de inicio de actividades"),
       field("declares_active_activities", "Declaración de inicio de actividades vigente", "yesno"),
       date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
@@ -93,7 +93,7 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
   ] },
   "/api/admin/operations/requests": { title: "Solicitud", sections: [
     group("Solicitud", "customer", provider, "service_type", field("description", "Descripción"), "requested_at",
-      "created_at", field("is_exclusive", "Exclusivo")),
+      "created_at", "quotes", field("is_exclusive", "Exclusivo")),
     group("Ubicación", "origin", "destination", field("origin_address", "Dirección de origen"), field("destination_address", "Dirección de destino")),
     group("Carga", field("cargo_measurements", "Medidas"), field("estimated_weight", "Peso estimado"), field("estimated_volume", "Volumen estimado")),
     list("Cotizaciones vinculadas", "linked_quotes", link("id", "Cotización", "cotizaciones"),

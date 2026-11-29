@@ -205,7 +205,16 @@ def detail(session, entity: str, key: UUID):
         profile = session.get(Perfil, key)
         if profile is None:
             raise _not_found()
-        result["tax_data"] = tax_data_view(profile).model_dump(mode="json")
+        tax_data = tax_data_view(profile).model_dump(mode="json")
+        if profile.tax_commune_code:
+            location = session.execute(
+                select(Commune.name.label("commune_name"), Region.name.label("region_name"))
+                .outerjoin(Region, Region.code == Commune.region_code)
+                .where(Commune.code == profile.tax_commune_code)
+            ).mappings().one_or_none()
+            if location is not None:
+                tax_data.update(location)
+        result["tax_data"] = tax_data
         result["recent_services"] = _rows(session, recent.where(Servicio.profile_id == key))
         result["driver_list"] = _rows(session, select(Conductor.id, _full_name().label("name"))
                                        .join(Usuario, Usuario.id == Conductor.user_id)

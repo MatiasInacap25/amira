@@ -310,6 +310,8 @@ test("provider details group localized fields, expose copy, and fit on a phone",
   const drawer = page.getByRole("dialog", { name: "Transportista de prueba" });
   await expect(drawer.getByText("Activo", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
+  await expect.soft(drawer.getByText("dispatch_ops@example.test", { exact: true })).toBeVisible();
+  await expect.soft(drawer.getByRole("region", { name: "Datos tributarios" }).getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
   const location = drawer.getByRole("region", { name: "Ubicación" });
   await expect(location).toContainText("Providencia, Región Metropolitana");
   await expect(drawer).not.toContainText("13123");
@@ -470,6 +472,8 @@ test("admin filters provider tax data and sends approval and rejection with a re
   await expect(tax.getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
   await expect(tax.getByText("76.111.222-3", { exact: true })).toBeVisible();
   await expect(tax.getByText("2021-06-01", { exact: true })).toBeVisible();
+  await expect.soft(tax.getByText("TRANSPORTE_CARGA", { exact: true })).toBeVisible();
+  await expect.soft(tax.getByText("Santiago, Región Metropolitana", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "Cerrar", exact: true }).click();
   await expect(drawer).not.toBeVisible();
 
@@ -492,6 +496,14 @@ test("admin filters provider tax data and sends approval and rejection with a re
     { action: "approve_tax_data", body: {} },
     { action: "reject_tax_data", body: { reason: "X" } },
   ]);
+});
+
+test("request details preserve an explicit zero quotation count", async ({ page, context }) => {
+  await login(context, true);
+  await page.goto("/admin/solicitudes?detail=request-1");
+  const drawer = page.getByRole("dialog");
+  const summary = drawer.getByRole("region", { name: "Solicitud", exact: true });
+  await expect(summary.getByText("N° cotizaciones", { exact: true }).locator("+ dd")).toHaveText("0");
 });
 
 test("document rejection requires a reason and opens the next pending document", async ({ page, context }) => {
