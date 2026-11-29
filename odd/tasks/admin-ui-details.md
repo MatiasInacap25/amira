@@ -35,7 +35,7 @@ Branch: `feat/admin-ui-details` from `develop` (worktree `/mnt/data/projects/ami
 | T1 | S1 | inline | verified | `04b72c0` |
 | T2 | S3 | inline after delegated mapping | verified with accepted advisory | `502e265` |
 | T3 | S2 | inline | verified | `7d400ae` |
-| T4 | S4 | inline | verified with documented environment failure | `fdcf68f` |
+| T4 | S4 | inline | verified with documented environment failure | `7f87420` |
 
 Route reason: T1 is an inline shared-table change. Independent read-only mapping identified the shared provider projection and existing location catalog for T2, and the detail payloads for T3. Delivery is four local work-unit commits; no remote Git operations.
 
@@ -51,3 +51,4 @@ Route reason: T1 is an inline shared-table change. Independent read-only mapping
 - L8: Accepted advisory: a sustained, uncached catalog outage prevents selecting a different commune by name; clearing and retry remain available. The two outage regressions passed (21 admin Playwright tests total), as did TypeScript and changed-file lint. T2's native review stopped without approval; the user accepted this known demo limitation and left its commit unchanged.
 - L9: T3/S2 replaces generic flattened detail output with resource-configured sections and compact related records, including localized dates, money, booleans, enums, status badges and copyable IDs. Specialized PDF, evidence and transcript workflows remain separate. The provider detail and document annotation regressions were RED before implementation and GREEN afterward; all 22 admin Playwright tests, changed-file lint, TypeScript and `git diff --check` passed. `graphify update .` completed (SQL extractor warning: `tree_sitter_sql` unavailable). Commit `7d400ae`; native assessment medium, under budget.
 - L10: T4/S4 adds Playwright screenshot capture for a floating row menu and provider/driver detail drawers at 1440px and 390px; all six screenshots are in `output/admin-ui-details/`. The admin Playwright suite passed (23/23); full frontend lint, TypeScript, node unit tests (246 pass, 0 fail, 1 existing TODO failure), and production build passed. Backend suite ran to completion with the one explicitly allowed `tests/test_whitebox_critical.py::test_payment_composition_root_constructs_configured_adapter` environment failure and one xfail. Screenshots were generated via the passing Playwright capture test.
+- L11: T4 review was granted and acknowledged as approved; its non-blocking reliability advisory noted the screenshot test reuses the payment-row menu because the fixture does not define destructive actions. Visually inspected all six screenshot artifacts; menu and detail views render at both viewport sizes.
