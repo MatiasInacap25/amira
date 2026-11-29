@@ -299,3 +299,29 @@ def test_render_blueprint_has_no_payout_cron_until_a_real_adapter_exists():
     assert service_types, "render.yaml must declare at least one service"
     assert "cron" not in service_types, "render.yaml must not deploy the payout cron without a real payout adapter"
     assert not any("release_payouts" in line for line in command_lines)
+
+
+def test_release_uses_the_account_the_admin_approved_after_a_change(db, fleet: Fleet):
+    from uuid import UUID
+
+    from amira_api.admin.review import review_action
+    from amira_api.models import AdminAuditLog
+
+    AdminAuditLog.__table__.create(db.get_bind())
+    fleet.company.company_tax_id = "76111222-3"
+    complete(db, fleet.service_a, consent=True)
+    add_approved_payment(db, fleet.service_a, Decimal("150000"))
+    old = add_payout_account(db, fleet.company)
+    old.created_at = utc_now() - timedelta(days=1)
+    new = add_payout_account(db, fleet.company, enabled=False)
+    new.registration_status = "pending"
+    new.holder_rut = "76.111.222-3"
+    db.commit()
+
+    review_action(db, "bank-accounts", new.id, UUID("123e4567-e89b-12d3-a456-426614174000"), "approve", None)
+    provider = RecordingPayoutProvider()
+    summary = release_due_payouts(db, utc_now(), provider)
+
+    assert summary.released == 1
+    assert provider.requests[0].destination_account_id == new.provider_account_id
+    assert provider.requests[0].destination_account_id != old.provider_account_id

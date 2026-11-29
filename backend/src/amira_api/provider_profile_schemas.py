@@ -107,3 +107,54 @@ class ProviderTaxDataView(BaseModel):
     status: TaxReviewStatus | None
     rejection_reason: str | None
     reviewed_at: datetime | None
+
+
+PAYOUT_BANKS = (
+    "Banco de Chile", "Banco Estado", "Banco Santander", "Banco BCI", "Scotiabank", "Banco Itaú", "Banco Security",
+    "Banco Falabella", "Banco Ripley", "Banco Consorcio", "Banco BICE", "Banco Internacional", "Coopeuch",
+    "Mercado Pago", "Tenpo",
+)
+PayoutAccountType = Literal["corriente", "vista", "ahorro"]
+PayoutAccountStatus = Literal["pending", "active", "rejected", "disabled"]
+
+PAYOUT_FIELD_MESSAGES = {
+    "bank": "Selecciona un banco de la lista.",
+    "account_type": "Selecciona un tipo de cuenta válido.",
+    "account_number": "Ingresa un número de cuenta de 4 a 20 dígitos.",
+    "holder_rut": "Ingresa un RUT chileno válido.",
+}
+
+
+class ProviderPayoutAccountUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bank: Literal[PAYOUT_BANKS]  # type: ignore[valid-type]
+    account_type: PayoutAccountType
+    account_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{4,20}$")]
+    holder_rut: str
+
+    @field_validator("holder_rut")
+    @classmethod
+    def _valid_rut(cls, value: str) -> str:
+        from amira_api.account_schemas import AccountProvisionRequest
+
+        return AccountProvisionRequest.normalize_rut(value)
+
+
+class PayoutAccountView(BaseModel):
+    bank: str | None
+    account_type: str | None
+    account_number_masked: str
+    holder_rut: str | None
+    status: PayoutAccountStatus
+    payouts_enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProviderPayoutAccountView(BaseModel):
+    profile_rut: str | None
+    banks: list[str]
+    account: PayoutAccountView | None
+    # The account that still receives payouts while a newer one waits for admin approval.
+    active_account: PayoutAccountView | None

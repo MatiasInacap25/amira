@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PhoneChangeForm } from "@/components/account/phone-change-form";
+import { ProviderPayoutAccountForm } from "@/components/account/provider-payout-account-form";
 import { ProviderProfileForm } from "@/components/account/provider-profile-form";
 import { ProviderTaxDataForm } from "@/components/account/provider-tax-data-form";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
@@ -145,6 +146,7 @@ export default function ProfileSettingsPage() {
             <>
               <ProviderProfileForm isCompany={profileQuery.data.role === "company_owner"} />
               <ProviderTaxDataForm ownerId={profileQuery.data.userId} isCompany={profileQuery.data.role === "company_owner"} />
+              <ProviderPayoutAccountForm ownerId={profileQuery.data.userId} />
             </>
           )}
         </div>
