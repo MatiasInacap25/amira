@@ -15,6 +15,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from amira_api.models import Desembolso, Pago, Perfil, Servicio, TaxDocument, Usuario
+from amira_api.provider_tax import provider_tax_identity
 from amira_api.settings import get_settings
 from amira_api.tax import split_iva
 from amira_api.tax_document_schemas import TaxDocumentView
@@ -35,10 +36,9 @@ def _full_name(user: Usuario) -> str:
 
 
 def carrier_party(profile: Perfil) -> TaxParty:
-    """A company carrier is named by its profile; an independent driver is named by the owner's own identity."""
-    if profile.kind == "independent_driver":
-        return TaxParty(_full_name(profile.owner), profile.owner.national_id)
-    return TaxParty(profile.name, profile.company_tax_id)
+    """Use legal identity, falling back to the public name only for legacy companies."""
+    legal_name, tax_id = provider_tax_identity(profile)
+    return TaxParty(legal_name if legal_name is not None else profile.name, tax_id)
 
 
 def customer_party(customer: Usuario) -> TaxParty:

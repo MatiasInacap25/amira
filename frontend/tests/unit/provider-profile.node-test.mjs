@@ -22,6 +22,10 @@ test("the checklist keeps the order the backend sends", () => {
   ]);
 });
 
+test("pending tax review has the required publish checklist label", () => {
+  assert.deepEqual(missingProfileLabels(["tax_verification"]), ["Datos tributarios verificados"]);
+});
+
 test("a complete profile has no checklist labels", () => {
   assert.deepEqual(missingProfileLabels([]), []);
 });

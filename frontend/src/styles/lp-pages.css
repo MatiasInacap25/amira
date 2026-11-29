@@ -419,3 +419,16 @@
 .linked-driver-facts dd { margin: 0; overflow-wrap: anywhere; }
 .linked-driver-verified { color: var(--lp-success, #1a7f37); }
 .linked-driver-unverified { color: var(--lp-muted); }
+
+.lp-app .provider-tax-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.lp-app .provider-tax-header > div { flex: 1 1 16rem; min-width: 0; }
+.lp-app .provider-tax-header > div > p { margin-top: 6px; color: var(--lp-muted); }
+.lp-app .provider-tax-chip { padding: 6px 12px; border: 1px solid var(--lp-line); border-radius: var(--lp-r-sm); background: var(--lp-surface); color: var(--lp-ink); font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.lp-app .provider-tax-chip[data-status="verified"] { background: #dcfce2; color: #14532d; }
+.lp-app .provider-tax-chip[data-status="rejected"] { background: #fee2e2; color: #7f1d1d; }
+.lp-app .provider-tax-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+.lp-app .provider-tax-declaration { grid-column: 1 / -1; }
+.lp-app .provider-tax-fields input[readonly] { background: var(--lp-bg); color: var(--lp-muted); }
+@media (max-width: 639px) {
+  .lp-app .provider-tax-fields { grid-template-columns: minmax(0, 1fr); }
+}

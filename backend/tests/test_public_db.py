@@ -11,6 +11,7 @@ from amira_api.auth import AuthenticatedUser, get_current_user
 from amira_api.db import create_database_engine, get_db_session
 from amira_api.main import app
 from amira_api.models import Base, Commune, Perfil, Region, RolPerfil, RolUsuario, TipoServicio, Usuario
+from driver_verification_support import verify_driver
 from postgres_support import (
     REDIRECTING_ENVIRONMENT_VARIABLES,
     REDIRECTING_QUERY_KEYS,
@@ -31,6 +32,7 @@ PUBLIC_SEARCH_TABLES = (
     "Perfil",
     "Tipos_Servicio",
     "Servicios_Disponibles",
+    "Verificacion_Identidad",
 )
 
 
@@ -201,6 +203,40 @@ def test_role_seed_codes_survive_upgrade_downgrade_upgrade_structurally() -> Non
             assert expected in second_upgrade
 
 
+def test_provider_tax_migration_keeps_tax_columns_private_and_existing_rows_unchanged():
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "20261127_0001_provider_tax_data.py"
+    spec = spec_from_file_location("provider_tax_migration", path)
+    migration = module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+    migration.op = recorder = AlembicOperationRecorder()
+    migration.upgrade()
+
+    columns = [args[1] for op, args, _ in recorder.calls if op == "add_column" and args[0] == "Perfil"]
+    names = {column.name for column in columns}
+    assert names == {
+        "Razon_Social", "Giro_Codigo", "Giro_Descripcion", "Direccion_Tributaria", "Codigo_Comuna_Tributaria",
+        "Fecha_Inicio_Actividades", "Estado_Tributario", "Motivo_Rechazo_Tributario", "Fecha_Revision_Tributaria",
+    }
+    assert all(column.nullable and column.server_default is None for column in columns)
+    assert names <= set(Base.metadata.tables["Perfil"].columns.keys())
+    assert any(
+        op == "create_foreign_key" and args[1:] == ("Perfil", "Comunas", ["Codigo_Comuna_Tributaria"], ["Codigo"])
+        for op, args, _ in recorder.calls
+    )
+    assert any(op == "create_check_constraint" and args[0] == "ck_perfil_tax_status" for op, args, _ in recorder.calls)
+    sql = "\n".join(args[0] for op, args, _ in recorder.calls if op == "execute")
+    assert 'ALTER TABLE public."Perfil" ENABLE ROW LEVEL SECURITY' in sql
+    assert all(f'REVOKE ALL PRIVILEGES ON TABLE public."Perfil" FROM {role}' in sql
+               for role in ("PUBLIC", "anon", "authenticated"))
+    assert "UPDATE " not in sql
+
+    recorder.calls.clear()
+    migration.downgrade()
+    assert {args[1] for op, args, _ in recorder.calls if op == "drop_column"} == names
+    assert not any(op == "execute" for op, _, _ in recorder.calls)
+
+
 def _public_search_ids(client: TestClient) -> list[str]:
     response = client.get("/api/services")
 
@@ -241,9 +277,11 @@ def test_published_profile_appears_in_public_search_until_unpublished_or_left_in
                     name="Dana Fletes",
                     kind="independent_driver",
                     role_id=profile_role.id,
+                    tax_status="verified",
                 ),
                 TipoServicio(id=service_type_id, name="Mudanza", slug="mudanza"),
             ])
+            verify_driver(session, driver.id)
             session.commit()
 
             app.dependency_overrides[get_db_session] = lambda: session

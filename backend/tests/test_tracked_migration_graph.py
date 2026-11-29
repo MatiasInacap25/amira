@@ -36,7 +36,7 @@ def test_tracked_migrations_form_one_resolvable_history_without_untracked_revisi
         config.set_main_option("script_location", temp_dir)
         scripts = ScriptDirectory.from_config(config)
 
-        assert len(scripts.get_heads()) == 1
+        assert scripts.get_heads() == ["20261127_0001"]
         history = list(scripts.walk_revisions())
         tracked_revision_names = [revision_from_filename(Path(path).name) for path in tracked]
         tracked_revisions = set(tracked_revision_names)
@@ -44,8 +44,8 @@ def test_tracked_migrations_form_one_resolvable_history_without_untracked_revisi
         assert {revision.revision for revision in history} == tracked_revisions
 
         for parent, child in zip(
-            ("20261124_0001", "20261125_0001", "20261125_0002"),
-            ("20261125_0001", "20261125_0002", "20261125_0003"),
+            ("20261124_0001", "20261125_0001", "20261125_0002", "20261125_0003", "20261125_0004", "20261125_0005"),
+            ("20261125_0001", "20261125_0002", "20261125_0003", "20261125_0004", "20261125_0005", "20261127_0001"),
             strict=True,
         ):
             assert scripts.get_revision(child).down_revision == parent

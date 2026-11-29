@@ -89,6 +89,10 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       link("servicios", "customer", "Ver servicios");
       link("pagos", "customer", "Ver pagos");
     } else if (pathname.endsWith("/proveedores")) {
+      if (row.tax_review_pending === true) {
+        add("approve_tax_data", "Aprobar datos tributarios");
+        add("reject_tax_data", "Rechazar datos tributarios", true);
+      }
       if (row.status === "suspended") add("reactivate", "Reactivar");
       else add("suspend", "Suspender", true);
       if (row.published) {
@@ -247,6 +251,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         ? "El servicio se cancelará y el pago simulado se reembolsará por completo."
         : mutation.choice.action === "resolve_provider" ? "El servicio volverá a completado y aplicarán las reglas normales de desembolso."
         : "La acción quedará registrada en la auditoría."}
+      minReasonLength={mutation.choice.action === "reject_tax_data" ? 1 : undefined}
       pending={saving} onClose={() => { if (!saving) setMutation(null); }}
       onConfirm={(reason) => { void save(mutation.row, mutation.choice.action, reason ? { reason } : {}); }} />}
     {edit && resource.edits && <DetailDrawer title={`Editar: ${title(edit)}`} onClose={() => { if (!saving) setEdit(null); }}>

@@ -55,8 +55,8 @@ function send(response, status, body) {
 const adminTokens = new Set();
 const adminProvider = {
   id: "56789012-1234-4234-8234-123456789abc", name: "Transportista de prueba",
-  kind: "company", company_tax_id: "76123456-0", owner: "Dueña de prueba", owner_email: "owner@example.test",
-  published: true, status: "active", description: "Traslados y mudanzas", drivers: 1, vehicles: 1, services: 2,
+  kind: "company", company_tax_id: "76123456-0", owner: "Dueña de prueba", owner_email: "dispatch_ops@example.test",
+  published: true, status: "active", tax_status: "pending", tax_review_pending: false, description: "Traslados y mudanzas", drivers: 1, vehicles: 1, services: 2,
   commune_code: "13123", commune_name: "Providencia", region_name: "Región Metropolitana",
 };
 
@@ -115,6 +115,12 @@ const server = createServer((request, response) => {
       const items = url.pathname.endsWith("/roles") ? [{ id: "user:fixture", name: "Cliente", code: "client", kind: "user" }] : [];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
+    if (url.pathname === "/api/admin/operations/requests") {
+      return send(response, 200, { items: [], total: 0, limit: 20, offset: 0 });
+    }
+    if (url.pathname === "/api/admin/operations/requests/request-1") {
+      return send(response, 200, { id: "request-1", customer: "Cliente de prueba", quotes: 0, linked_quotes: [] });
+    }
     if (url.pathname === "/api/admin/transactions/payments") {
       const items = [{
         id: "12345678-1234-4234-8234-123456789abc", service_id: "23456789-1234-4234-8234-123456789abc",
@@ -124,7 +130,21 @@ const server = createServer((request, response) => {
       }];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
-    if (url.pathname === "/api/admin/people/providers") return send(response, 200, { items: [adminProvider], total: 1, limit: 20, offset: 0 });
+    if (url.pathname === "/api/admin/people/providers" || url.pathname === "/api/admin/people/providers/provider-1") {
+      const first = { id: "provider-1", name: "Transportista tributario", kind: "company",
+        company_tax_id: "76111222-3", published: true, status: "active", tax_status: "pending", tax_review_pending: true };
+      const second = { id: "provider-2", name: "Transportista sin enviar", kind: "independent_driver",
+        published: false, status: "active", tax_status: "not_submitted", tax_review_pending: false };
+      const detail = url.pathname.split("/")[5];
+      if (detail === first.id) return send(response, 200, { ...first, tax_data: {
+        legal_name: "Transportes Tributarios SpA", tax_id: "76111222-3", activity_code: "492300",
+        activity_description: "TRANSPORTE_CARGA", tax_address: "Calle de prueba 10",
+        tax_commune_code: "13101", commune_name: "Santiago", region_name: "Región Metropolitana", activity_start_date: "2021-06-01", declares_active_activities: true,
+      } });
+      const status = url.searchParams.get("tax_status");
+      const items = [adminProvider, first, second].filter((row) => !status || row.tax_status === status);
+      return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
+    }
     if (url.pathname === `/api/admin/people/providers/${adminProvider.id}`) return send(response, 200, adminProvider);
     if (url.pathname === "/api/admin/people/drivers") {
       const driver = { id: "driver-1", name: "Conductor de prueba", national_id: "12345678-9", email: "driver@example.test",

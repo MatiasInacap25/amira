@@ -15,7 +15,7 @@ from amira_api.models import (
     Vehiculo, VerificacionIdentidad,
 )
 from amira_api.payment_service import APPROVED
-from amira_api.provider_profile_routes import _missing_items
+from amira_api.provider_profile_routes import _missing_items, tax_data_view
 
 MODELS = {"customers": Usuario, "providers": Perfil, "drivers": Conductor, "invitations": DriverInvitation, "vehicles": Vehiculo}
 ENTITY = {"customers": "customer", "providers": "provider", "drivers": "driver", "invitations": "invitation", "vehicles": "vehicle"}
@@ -31,6 +31,8 @@ STATUS = {
     "vehicles": {"disable": ("disabled_at", "disabled_reason", True), "enable": ("disabled_at", "disabled_reason", False)},
 }
 REASON_ACTIONS = {"block", "suspend", "disable", "unpublish", "revoke"}
+TAX_REVIEW = {"approve_tax_data": "verified", "reject_tax_data": "rejected"}
+PROVIDER_LIST_ONLY = {"tax_review_pending"}
 
 
 def _status(column, blocked):
@@ -81,6 +83,10 @@ def customers(filters):
 
 def providers(filters, *, location_names=True):
     status = _status(Perfil.suspended_at, "suspended")
+    # Legacy public profiles still need review but have not actually submitted data.
+    tax_status = func.coalesce(Perfil.tax_status, case(
+        (Perfil.public_activated_at.is_not(None), "pending"), else_="not_submitted",
+    ))
     avg = select(func.avg(Valoracion.rating)).join(Servicio, Servicio.id == Valoracion.service_id).where(
         Servicio.profile_id == Perfil.id, Valoracion.hidden_at.is_(None)).correlate(Perfil).scalar_subquery()
     q = select(Perfil.id, Perfil.name, Perfil.kind, Perfil.company_tax_id, _full_name().label("owner"),
@@ -91,7 +97,8 @@ def providers(filters, *, location_names=True):
                avg.label("rating"), status.label("status"), Perfil.registered_at.label("created_at"),
                _count(Servicio, (Servicio.profile_id == Perfil.id) & Servicio.status.in_(
                    ("confirmed", "in_progress", "disputed"))).label("open_services"),
-               Perfil.description, Perfil.commune_code
+               Perfil.description, Perfil.commune_code, tax_status.label("tax_status"),
+               case((Perfil.tax_status == "pending", True), else_=False).label("tax_review_pending")
                ).join(Usuario, Usuario.id == Perfil.owner_user_id).outerjoin(
                    Commune, Commune.code == Perfil.commune_code).where(
         Perfil.kind.in_(("company", "independent_driver")), contains(filters.q, Perfil.name, Perfil.company_tax_id, Usuario.email),
@@ -105,6 +112,8 @@ def providers(filters, *, location_names=True):
     if location_names:
         q = q.add_columns(Commune.name.label("commune_name"), Region.name.label("region_name")).outerjoin(
             Region, Region.code == Commune.region_code)
+    if filters.tax_status:
+        q = q.where(tax_status == filters.tax_status)
     return _filtered(q, status, Perfil.registered_at, filters)
 
 
@@ -193,6 +202,19 @@ def detail(session, entity: str, key: UUID):
                                             .where(FormularioServicio.customer_id == key))
         result["assurance"] = None  # Supabase session assurance cannot be inferred from a marketplace row.
     elif entity == "providers":
+        profile = session.get(Perfil, key)
+        if profile is None:
+            raise _not_found()
+        tax_data = tax_data_view(profile).model_dump(mode="json")
+        if profile.tax_commune_code:
+            location = session.execute(
+                select(Commune.name.label("commune_name"), Region.name.label("region_name"))
+                .outerjoin(Region, Region.code == Commune.region_code)
+                .where(Commune.code == profile.tax_commune_code)
+            ).mappings().one_or_none()
+            if location is not None:
+                tax_data.update(location)
+        result["tax_data"] = tax_data
         result["recent_services"] = _rows(session, recent.where(Servicio.profile_id == key))
         result["driver_list"] = _rows(session, select(Conductor.id, _full_name().label("name"))
                                        .join(Usuario, Usuario.id == Conductor.user_id)
@@ -237,6 +259,8 @@ def _locked(session, entity: str, key: UUID):
 
 def moderate(session: Session, admin_id: UUID, entity: str, key: UUID, action: str, reason: str | None, edit: dict | None = None):
     reason = reason.strip() if reason else None
+    if entity == "providers" and action == "reject_tax_data" and (not reason or len(reason) > 500):
+        raise HTTPException(422, "Ingresa un motivo de 1 a 500 caracteres.")
     if action in REASON_ACTIONS and (not reason or not 10 <= len(reason) <= 500):
         raise HTTPException(422, "Ingresa un motivo de 10 a 500 caracteres.")
     target = _locked(session, entity, key)
@@ -247,6 +271,14 @@ def moderate(session: Session, admin_id: UUID, entity: str, key: UUID, action: s
         if (getattr(target, column) is not None) == enabled:
             raise HTTPException(409, "El registro ya se encuentra en ese estado.")
         changes = {column: now if enabled else None, reason_col: reason if enabled else None}
+    elif entity == "providers" and action in TAX_REVIEW:
+        if target.tax_status != "pending":
+            raise HTTPException(409, "Solo se pueden revisar datos tributarios enviados y pendientes.")
+        changes = {
+            "tax_status": TAX_REVIEW[action],
+            "tax_rejection_reason": reason if action == "reject_tax_data" else None,
+            "tax_reviewed_at": now,
+        }
     elif entity == "providers" and action in {"publish", "unpublish"}:
         if (target.public_activated_at is not None) == (action == "publish"):
             raise HTTPException(409, "El perfil ya se encuentra en ese estado.")
