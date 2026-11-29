@@ -20,8 +20,12 @@ from amira_api.driver_verification import is_driver_verified
 from amira_api.invitation_routes import _owned_provider
 from amira_api.moderation import require_unsuspended_provider
 from amira_api.models import Commune, Perfil, ServicioDisponible, TipoServicio
+from amira_api.provider_payout_account import payout_account_view, save_payout_account
 from amira_api.provider_profile_schemas import (
+    PAYOUT_FIELD_MESSAGES,
     TAX_FIELD_MESSAGES,
+    ProviderPayoutAccountUpdate,
+    ProviderPayoutAccountView,
     ProviderProfileUpdate,
     ProviderProfileView,
     ProviderTaxDataUpdate,
@@ -148,6 +152,38 @@ def update_provider_tax_data(
     profile.tax_rejection_reason = None
     profile.tax_reviewed_at = None
     response = tax_data_view(profile)
+    session.commit()
+    return response
+
+
+@router.get("/payout-account", response_model=ProviderPayoutAccountView)
+def get_provider_payout_account(current_user: CurrentUser, session: Database) -> ProviderPayoutAccountView:
+    _, profile, _, _ = _owned_provider(session, current_user.id)
+    return payout_account_view(session, profile)
+
+
+@router.put(
+    "/payout-account",
+    response_model=ProviderPayoutAccountView,
+    openapi_extra={"requestBody": {"content": {"application/json": {"schema": ProviderPayoutAccountUpdate.model_json_schema()}}}},
+)
+def update_provider_payout_account(
+    payload: Annotated[object, Body()], current_user: CurrentUser, session: Database,
+) -> ProviderPayoutAccountView:
+    _, profile, _, _ = _owned_provider(session, current_user.id, lock=True)
+    # Translate locally: Pydantic's original input would echo the bank account data back.
+    try:
+        update = ProviderPayoutAccountUpdate.model_validate(payload)
+    except ValidationError as exc:
+        detail = [
+            _tax_error(error["loc"], PAYOUT_FIELD_MESSAGES.get(
+                error["loc"][0] if error["loc"] else "", "El campo no es válido.",
+            ))
+            for error in exc.errors(include_input=False)
+        ]
+        raise HTTPException(422, detail=detail) from None
+    save_payout_account(session, profile, update)
+    response = payout_account_view(session, profile)
     session.commit()
     return response
 

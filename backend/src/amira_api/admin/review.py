@@ -191,6 +191,18 @@ def review_action(session: Session, kind: str, key: UUID, admin_id: UUID, action
         account.registration_status = {"approve": "active", "reject": "rejected", "disable": "disabled"}[action]
         account.payouts_enabled = action == "approve"
         audit("bank_account", prior, {"status": account.registration_status, "payouts_enabled": account.payouts_enabled})
+        if action == "approve":
+            # Exactly one account is active: the approved one replaces any other active account of the profile.
+            others = session.scalars(select(CuentaDesembolso).where(
+                CuentaDesembolso.profile_id == account.profile_id, CuentaDesembolso.id != account.id,
+                CuentaDesembolso.registration_status == "active").with_for_update()).all()
+            for other in others:
+                append_audit(session, admin_user_id=admin_id, action="bank_account.disable", entity_type="bank_account",
+                             entity_id=other.id, reason="Reemplazada por una cuenta aprobada",
+                             before={"status": other.registration_status, "payouts_enabled": other.payouts_enabled},
+                             after={"status": "disabled", "payouts_enabled": False})
+                other.registration_status = "disabled"
+                other.payouts_enabled = False
     elif kind == "ratings" and action in {"hide", "show"}:
         rating = session.scalar(select(Valoracion).where(Valoracion.id == key).with_for_update())
         if rating is None:
