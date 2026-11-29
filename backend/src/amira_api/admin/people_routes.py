@@ -44,7 +44,7 @@ def list_people(resource: Resource, session: Database, params: Annotated[ListFil
 
 @router.get("/{resource}/export.csv")
 def download_people(resource: Resource, session: Database, params: Annotated[ListFilters, Query()]):
-    source = people.QUERIES[resource](params)
+    source = people.providers(params, location_names=False) if resource == "providers" else people.QUERIES[resource](params)
     columns = [key for key in source.selected_columns.keys()
                if resource != "providers" or key not in people.PROVIDER_LIST_ONLY]
     rows = listed(session, source, params, limit=EXPORT_LIMIT)

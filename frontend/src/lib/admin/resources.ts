@@ -2,7 +2,7 @@ import type { FilterField } from "@/components/admin/filters";
 
 export type AdminRow = { id: string; [key: string]: unknown };
 export type AdminPageData = { items: AdminRow[]; total: number; limit: number; offset: number };
-export type ResourceField = { key: string; label: string; format?: "date" | "money" | "rut" | "status" | "yesno"; sort?: string };
+export type ResourceField = { key: string; label: string; format?: "date" | "money" | "rut" | "status" | "yesno" | "location"; sort?: string };
 export type AdminResource = {
   title: string;
   description: string;
@@ -37,11 +37,12 @@ export const adminResources: Record<string, AdminResource> = {
     fields: [field("name", "Nombre / razón social"), field("kind", "Tipo", "status"), field("company_tax_id", "RUT empresa", "rut"),
       field("owner", "Dueño"), field("owner_email", "Correo del dueño"), field("published", "Publicado", "yesno"),
       field("tax_status", "Datos tributarios", "status"),
-      field("drivers", "Conductores"), field("vehicles", "Vehículos"), field("services", "Servicios completados"), field("rating", "Calificación promedio"), status],
+      field("drivers", "Conductores"), field("vehicles", "Vehículos"), field("services", "Servicios completados"), field("rating", "Calificación promedio"),
+      field("commune_name", "Comuna", "location"), status],
     filters: [options("kind", "Tipo", [["company", "Empresa"], ["independent_driver", "Conductor independiente"]]),
-      options("published", "Publicado", [["true", "Sí"], ["false", "No"]]), state("suspended", "Suspendido"), { key: "region", label: "Código de región" },
+      options("published", "Publicado", [["true", "Sí"], ["false", "No"]]), state("suspended", "Suspendido"), { key: "region", label: "Región", type: "region" },
       options("tax_status", "Datos tributarios", [["pending", "Pendiente"], ["verified", "Verificado"], ["rejected", "Rechazado"], ["not_submitted", "Sin enviar"]])],
-    edits: [{ key: "name", label: "Nombre", required: true }, { key: "description", label: "Descripción" }, { key: "commune_code", label: "Código de comuna" }],
+    edits: [{ key: "name", label: "Nombre", required: true }, { key: "description", label: "Descripción" }, { key: "commune_code", label: "Comuna", type: "commune" }],
   },
   conductores: {
     title: "Conductores", description: "Consulta conductores, sus verificaciones y sus asignaciones.", path: "/api/admin/people/drivers",
@@ -100,7 +101,7 @@ export const adminResources: Record<string, AdminResource> = {
       field("origin", "Origen"), field("destination", "Destino"), field("requested_at", "Fecha solicitada", "date"), status,
       field("quotes", "N° cotizaciones"), created],
     filters: [options("status", "Estado", [["pending", "Pendiente"], ["accepted", "Aceptada"], ["rejected", "Rechazada"]]),
-      { key: "service_type", label: "ID del tipo de servicio" }, { key: "region", label: "Código de región" }, providerFilter, ...dates],
+      { key: "service_type", label: "ID del tipo de servicio" }, { key: "region", label: "Región", type: "region" }, providerFilter, ...dates],
   },
   cotizaciones: {
     title: "Cotizaciones", description: "Consulta cotizaciones y su desglose con IVA incluido.", path: "/api/admin/operations/quotations",

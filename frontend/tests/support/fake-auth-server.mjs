@@ -53,11 +53,20 @@ function send(response, status, body) {
 }
 
 const adminTokens = new Set();
+const adminProvider = {
+  id: "56789012-1234-4234-8234-123456789abc", name: "Transportista de prueba",
+  kind: "company", company_tax_id: "76123456-0", owner: "Dueña de prueba", owner_email: "owner@example.test",
+  published: true, status: "active", tax_status: "pending", tax_review_pending: false, description: "Traslados y mudanzas", drivers: 1, vehicles: 1, services: 2,
+  commune_code: "13123", commune_name: "Providencia", region_name: "Región Metropolitana",
+};
 
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", issuer);
   if (request.method === "OPTIONS") return send(response, 204);
   if (url.pathname === "/__health" && request.method === "GET") return send(response, 200, { ok: true });
+  if (url.pathname === "/api/locations" && request.method === "GET") return send(response, 200, { regions: [
+    { code: "13", name: "Región Metropolitana", communes: [{ code: "13123", name: "Providencia" }, { code: "13101", name: "Santiago" }] },
+  ] });
   if (url.pathname === "/__admin_session" && request.method === "GET") {
     const admin = url.searchParams.get("admin") === "true";
     const token = makeToken();
@@ -115,7 +124,7 @@ const server = createServer((request, response) => {
       }];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
-    if (url.pathname.startsWith("/api/admin/people/providers")) {
+    if (url.pathname === "/api/admin/people/providers" || url.pathname === "/api/admin/people/providers/provider-1") {
       const first = { id: "provider-1", name: "Transportista tributario", kind: "company",
         company_tax_id: "76111222-3", published: true, status: "active", tax_status: "pending", tax_review_pending: true };
       const second = { id: "provider-2", name: "Transportista sin enviar", kind: "independent_driver",
@@ -127,9 +136,20 @@ const server = createServer((request, response) => {
         tax_commune_code: "13101", activity_start_date: "2021-06-01", declares_active_activities: true,
       } });
       const status = url.searchParams.get("tax_status");
-      const items = [first, second].filter((row) => !status || row.tax_status === status);
+      const items = [adminProvider, first, second].filter((row) => !status || row.tax_status === status);
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
+    if (url.pathname === `/api/admin/people/providers/${adminProvider.id}`) return send(response, 200, adminProvider);
+    if (url.pathname === "/api/admin/people/drivers") {
+      const driver = { id: "driver-1", name: "Conductor de prueba", national_id: "12345678-9", email: "driver@example.test",
+        kind: "independent", verification: "verified", services: 3, last_service: "2026-11-23T12:00:00Z" };
+      return send(response, 200, { items: [driver], total: 1, limit: 20, offset: 0 });
+    }
+    if (url.pathname === "/api/admin/people/drivers/driver-1") return send(response, 200, {
+      id: "driver-1", name: "Conductor de prueba", national_id: "12345678-9", email: "driver@example.test",
+      kind: "independent", verification: "verified", services: 3, last_service: "2026-11-23T12:00:00Z",
+      verifications: [{ id: "verification-1", status: "verified", created_at: "2026-11-20T12:00:00Z" }], assignments: [],
+    });
     if (url.pathname === "/api/admin/people/customers") return send(response, 200, { items: [], total: 0, limit: 20, offset: 0 });
     if (url.pathname === "/api/admin/audit") {
       const action = url.searchParams.get("action") ?? "rating.show";

@@ -1,5 +1,14 @@
 import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { expect, test, type BrowserContext } from "@playwright/test";
+
+// The admin specs exercise and capture scrollbars even in headless Chromium.
+test.use({
+  launchOptions: {
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+  },
+});
 
 for (const path of ["/admin", "/admin/auditoria"]) {
   test(`sign-in is required for ${path}`, async ({ page }) => {
@@ -32,8 +41,102 @@ test("audit filters reach the backend and results link to their entity", async (
   await page.getByLabel("Acción").fill("rating.hide");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect(page).toHaveURL(/action=rating.hide/);
-  await expect(page.getByRole("cell", { name: "rating.hide" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "rating.hide", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "rating: rating-1" })).toHaveAttribute("href", "/admin/valoraciones?detail=rating-1");
+});
+
+test("row actions float above the table and restore keyboard focus", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await login(context, true);
+  await page.goto("/admin/pagos");
+  const row = page.getByRole("row").nth(1);
+  const trigger = row.getByRole("button", { name: /^Acciones:/ });
+  const menu = page.getByRole("menu");
+  const details = menu.getByRole("menuitem", { name: "Ver detalle" });
+  await trigger.evaluate((button) => button.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" }));
+  const before = (await row.boundingBox())!.height;
+  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(details).toBeFocused();
+  expect((await row.boundingBox())!.height).toBe(before);
+  expect(await menu.evaluate((element) => element.closest(".admin-table-scroll"))).toBeNull();
+  const popupStyle = await menu.evaluate((element) => {
+    const { backgroundColor, borderTopWidth } = getComputedStyle(element);
+    return { backgroundColor, borderWidth: parseFloat(borderTopWidth) };
+  });
+  expect.soft(popupStyle.backgroundColor).toBe("rgb(255, 255, 255)");
+  expect.soft(popupStyle.borderWidth).toBeGreaterThan(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Ver transacciones del proveedor" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Space");
+  await expect(menu).toBeVisible();
+  const heading = (await page.getByRole("heading", { name: "Pagos", exact: true }).boundingBox())!;
+  await page.mouse.click(heading.x + 10, heading.y + 10);
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await details.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test.describe("admin table scrollbars", () => {
+  for (const width of [1440, 390]) {
+    test(`wide payment tables expose all columns at ${width}px`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(context, true);
+      await page.goto("/admin/pagos");
+      const scroller = page.locator(".admin-table-scroll");
+      const lastCell = scroller.getByRole("row").nth(1).getByRole("cell").last();
+      const expectPageToFit = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      };
+      await expectPageToFit();
+      await expect(lastCell).not.toBeInViewport();
+
+      const bar = await scroller.evaluate((node: HTMLElement) => {
+        const rect = node.getBoundingClientRect();
+        const borderBottom = parseFloat(getComputedStyle(node).borderBottomWidth);
+        return {
+          left: rect.left + node.clientLeft,
+          right: rect.left + node.clientLeft + node.clientWidth,
+          bottom: rect.bottom - borderBottom,
+          height: node.offsetHeight - node.clientHeight - node.clientTop - borderBottom,
+          overflow: node.scrollWidth - node.clientWidth,
+        };
+      });
+      expect(bar.overflow).toBeGreaterThan(0);
+      expect(bar.height).toBeGreaterThan(0);
+      expect(bar.height).toBeLessThanOrEqual(12);
+      const y = bar.bottom - bar.height / 2;
+      await page.mouse.move(bar.left + 16, y);
+      await page.mouse.down();
+      await page.mouse.move(bar.right - 2, y, { steps: 10 });
+      await page.mouse.up();
+
+      await expect(lastCell).toBeInViewport({ ratio: 0.99 });
+      expect(await scroller.evaluate((node) => node.scrollWidth - node.clientWidth - node.scrollLeft)).toBeLessThanOrEqual(1);
+      await expectPageToFit();
+      await lastCell.getByRole("button", { name: /^Acciones:/ }).click();
+      await expect(page.getByRole("menu").getByRole("menuitem", { name: "Ver detalle" })).toBeVisible();
+    });
+  }
+
+  test("tables that fit do not reserve a scrollbar", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(context, true);
+    await page.goto("/admin/finanzas");
+    const scroller = page.locator(".admin-table-scroll").first();
+    await expect(scroller.getByRole("table")).toBeVisible();
+    expect(await scroller.evaluate((node: HTMLElement) => ({
+      horizontalOverflow: node.scrollWidth - node.clientWidth,
+      scrollbarHeight: node.offsetHeight - node.clientHeight - node.clientTop - parseFloat(getComputedStyle(node).borderBottomWidth),
+    }))).toEqual({ horizontalOverflow: 0, scrollbarHeight: 0 });
+  });
 });
 
 test("admin sidebar follows navigation and browser history", async ({ page, context }) => {
@@ -132,6 +235,115 @@ test("people pages expose the customer directory and its filters", async ({ page
   await expect(page.getByRole("searchbox", { name: "Buscar" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Exportar CSV" })).toBeVisible();
   await expect(page.getByText("No hay resultados con estos filtros")).toBeVisible();
+});
+
+test("provider location labels preserve the region filter and commune edit codes", async ({ page, context }) => {
+  await login(context, true);
+  const id = "56789012-1234-4234-8234-123456789abc";
+  let sentCommune: unknown;
+  await page.route(`**/api/admin/people/providers/${id}/edit`, async (route) => {
+    sentCommune = route.request().postDataJSON().fields.commune_code;
+    await route.fulfill({ json: { status: "updated" } });
+  });
+  await page.goto("/admin/proveedores");
+  await expect(page.getByRole("cell", { name: "Providencia, Región Metropolitana", exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Región", exact: true }).selectOption({ label: "Región Metropolitana" });
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/region=13/);
+  await page.getByRole("button", { name: "Acciones: Transportista de prueba" }).click();
+  await page.getByRole("menuitem", { name: "Editar", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Editar: Transportista de prueba" });
+  const commune = form.getByRole("combobox", { name: "Comuna", exact: true });
+  await expect(commune).toHaveValue("13123");
+  await commune.selectOption({ label: "Santiago, Región Metropolitana" });
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form).toBeHidden();
+  expect(sentCommune).toBe("13101");
+});
+
+test("a region filter can still be cleared when the location catalog is unavailable", async ({ page, context }) => {
+  await login(context, true);
+  await page.route("**/api/locations", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/admin/proveedores?region=13");
+  await expect(page.getByText("No se pudieron cargar las ubicaciones.")).toBeVisible();
+  const region = page.getByRole("combobox", { name: "Región", exact: true });
+  await expect(region).toHaveValue("13");
+  await expect(region).toBeEnabled();
+  await region.selectOption("");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/\/admin\/proveedores$/);
+});
+
+test("a provider edit can retry the catalog and clear a commune", async ({ page, context }) => {
+  await login(context, true);
+  let catalogAvailable = false;
+  await page.route("**/api/locations", (route) => catalogAvailable ? route.continue() : route.fulfill({ status: 503, json: {} }));
+  let sentCommune: unknown;
+  await page.route("**/api/admin/people/providers/*/edit", async (route) => {
+    sentCommune = route.request().postDataJSON().fields.commune_code;
+    await route.fulfill({ json: { status: "updated" } });
+  });
+  await page.goto("/admin/proveedores");
+  await page.getByRole("button", { name: "Acciones: Transportista de prueba" }).click();
+  await page.getByRole("menuitem", { name: "Editar", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Editar: Transportista de prueba" });
+  await expect(form.getByText("No se pudieron cargar las ubicaciones.")).toBeVisible();
+  const commune = form.getByRole("combobox", { name: "Comuna", exact: true });
+  await expect(commune).toHaveValue("13123");
+  await expect(commune).toBeEnabled();
+  await commune.selectOption("");
+  catalogAvailable = true;
+  await form.getByRole("button", { name: "Reintentar carga de ubicaciones" }).click();
+  await expect(commune.getByRole("option", { name: "Santiago, Región Metropolitana" })).toHaveCount(1);
+  await expect(commune).toHaveValue("");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form).toBeHidden();
+  expect(sentCommune).toBeNull();
+});
+
+test("provider details group localized fields, expose copy, and fit on a phone", async ({ page, context }) => {
+  await login(context, true);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = "56789012-1234-4234-8234-123456789abc";
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/proveedores?detail=${id}`);
+  const drawer = page.getByRole("dialog", { name: "Transportista de prueba" });
+  await expect(drawer.getByText("Activo", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
+  const location = drawer.getByRole("region", { name: "Ubicación" });
+  await expect(location).toContainText("Providencia, Región Metropolitana");
+  await expect(drawer).not.toContainText("13123");
+  await expect(drawer).not.toContainText("commune_code");
+  await expect(drawer.getByText("Sí", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: `Copiar ID: ${id}` }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+  const grid = drawer.getByRole("region", { name: "Perfil" }).locator("dl");
+  await expect(grid).toHaveCSS("grid-template-columns", /^\S+px \S+px$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(grid).toHaveCSS("grid-template-columns", /^\S+px$/);
+});
+
+test("capture admin detail and floating menu screenshots", async ({ page, context }) => {
+  await login(context, true);
+  const output = join(process.cwd(), "..", "output", "admin-ui-details");
+  mkdirSync(output, { recursive: true });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await page.goto("/admin/pagos");
+    const row = page.getByRole("row").nth(1);
+    await row.getByRole("button", { name: /^Acciones:/ }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.screenshot({ path: join(output, `row-menu-${width}.png`), fullPage: true });
+
+    await page.goto(`/admin/proveedores?detail=56789012-1234-4234-8234-123456789abc`);
+    await expect(page.getByRole("dialog", { name: "Transportista de prueba" }).getByRole("heading", { name: "Perfil" })).toBeVisible();
+    await page.screenshot({ path: join(output, `provider-detail-${width}.png`), fullPage: true });
+
+    await page.goto("/admin/conductores?detail=driver-1");
+    const driver = page.getByRole("dialog", { name: "Conductor de prueba" });
+    await expect(driver.getByRole("heading", { name: "Datos personales" })).toBeVisible();
+    await page.screenshot({ path: join(output, `driver-detail-${width}.png`), fullPage: true });
+  }
 });
 
 test("payment table separates cells and copies UUIDs without changing detail links", async ({ page, context }) => {
@@ -253,20 +465,24 @@ test("admin filters provider tax data and sends approval and rejection with a re
   await provider.click();
   const drawer = page.getByRole("dialog", { name: "Transportista tributario" });
   await expect(drawer.getByRole("heading", { name: "Datos tributarios" })).toBeVisible();
-  await expect(drawer.getByText("Transportes Tributarios SpA")).toBeVisible();
+  const tax = drawer.getByRole("region", { name: "Datos tributarios" });
+  await expect(tax.getByText("Transportes Tributarios SpA")).toBeVisible();
+  await expect(tax.getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
+  await expect(tax.getByText("76.111.222-3", { exact: true })).toBeVisible();
+  await expect(tax.getByText("2021-06-01", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "Cerrar", exact: true }).click();
   await expect(drawer).not.toBeVisible();
 
   const menu = page.getByLabel("Acciones: Transportista tributario");
   await menu.click();
-  await page.getByRole("button", { name: "Aprobar datos tributarios" }).click();
+  await page.getByRole("menuitem", { name: "Aprobar datos tributarios" }).click();
   const approve = page.getByRole("dialog", { name: "Aprobar datos tributarios: Transportista tributario" });
   await approve.getByRole("button", { name: "Confirmar" }).click();
   await expect.poll(() => submitted).toEqual([{ action: "approve_tax_data", body: {} }]);
   await expect(approve).not.toBeVisible();
 
   await menu.click();
-  await page.getByRole("button", { name: "Rechazar datos tributarios" }).click();
+  await page.getByRole("menuitem", { name: "Rechazar datos tributarios" }).click();
   const reject = page.getByRole("dialog", { name: "Rechazar datos tributarios: Transportista tributario" });
   await reject.getByRole("button", { name: "Confirmar" }).click();
   expect(submitted).toHaveLength(1);
@@ -286,7 +502,11 @@ test("document rejection requires a reason and opens the next pending document",
     await route.fulfill({ status: 200, json: { status: "updated" } });
   });
   await page.goto("/admin/documentos?detail=doc-1");
-  await page.getByRole("dialog", { name: "Conductor de prueba" }).getByRole("button", { name: "Rechazar" }).click();
+  const drawer = page.getByRole("dialog", { name: "Conductor de prueba" });
+  await expect(drawer.getByRole("heading", { name: "Anotaciones" })).toBeVisible();
+  await expect(drawer.getByRole("region", { name: "Anotaciones" })).toContainText("Multas");
+  await expect(drawer).toContainText("23-11-2026 09:00");
+  await drawer.getByRole("button", { name: "Rechazar" }).click();
   const confirmation = page.getByRole("dialog", { name: "Rechazar: Conductor de prueba" });
   await confirmation.getByRole("button", { name: "Confirmar" }).click();
   expect(sentReason).toBeUndefined();
