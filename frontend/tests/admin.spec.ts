@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { expect, test, type BrowserContext } from "@playwright/test";
 
 for (const path of ["/admin", "/admin/auditoria"]) {
@@ -251,6 +252,29 @@ test("provider details group localized fields, expose copy, and fit on a phone",
   await expect(grid).toHaveCSS("grid-template-columns", /^\S+px \S+px$/);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(grid).toHaveCSS("grid-template-columns", /^\S+px$/);
+});
+
+test("capture admin detail and floating menu screenshots", async ({ page, context }) => {
+  await login(context, true);
+  const output = join(process.cwd(), "..", "output", "admin-ui-details");
+  mkdirSync(output, { recursive: true });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await page.goto("/admin/pagos");
+    const row = page.getByRole("row").nth(1);
+    await row.getByRole("button", { name: /^Acciones:/ }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.screenshot({ path: join(output, `row-menu-${width}.png`), fullPage: true });
+
+    await page.goto(`/admin/proveedores?detail=56789012-1234-4234-8234-123456789abc`);
+    await expect(page.getByRole("dialog", { name: "Transportista de prueba" }).getByRole("heading", { name: "Perfil" })).toBeVisible();
+    await page.screenshot({ path: join(output, `provider-detail-${width}.png`), fullPage: true });
+
+    await page.goto("/admin/conductores?detail=driver-1");
+    const driver = page.getByRole("dialog", { name: "Conductor de prueba" });
+    await expect(driver.getByRole("heading", { name: "Datos personales" })).toBeVisible();
+    await page.screenshot({ path: join(output, `driver-detail-${width}.png`), fullPage: true });
+  }
 });
 
 test("payment table separates cells and copies UUIDs without changing detail links", async ({ page, context }) => {

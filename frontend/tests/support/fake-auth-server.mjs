@@ -126,6 +126,16 @@ const server = createServer((request, response) => {
     }
     if (url.pathname === "/api/admin/people/providers") return send(response, 200, { items: [adminProvider], total: 1, limit: 20, offset: 0 });
     if (url.pathname === `/api/admin/people/providers/${adminProvider.id}`) return send(response, 200, adminProvider);
+    if (url.pathname === "/api/admin/people/drivers") {
+      const driver = { id: "driver-1", name: "Conductor de prueba", national_id: "12345678-9", email: "driver@example.test",
+        kind: "independent", verification: "verified", services: 3, last_service: "2026-11-23T12:00:00Z" };
+      return send(response, 200, { items: [driver], total: 1, limit: 20, offset: 0 });
+    }
+    if (url.pathname === "/api/admin/people/drivers/driver-1") return send(response, 200, {
+      id: "driver-1", name: "Conductor de prueba", national_id: "12345678-9", email: "driver@example.test",
+      kind: "independent", verification: "verified", services: 3, last_service: "2026-11-23T12:00:00Z",
+      verifications: [{ id: "verification-1", status: "verified", created_at: "2026-11-20T12:00:00Z" }], assignments: [],
+    });
     if (url.pathname === "/api/admin/people/customers") return send(response, 200, { items: [], total: 0, limit: 20, offset: 0 });
     if (url.pathname === "/api/admin/audit") {
       const action = url.searchParams.get("action") ?? "rating.show";
