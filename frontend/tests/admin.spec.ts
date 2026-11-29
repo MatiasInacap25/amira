@@ -62,6 +62,12 @@ test("row actions float above the table and restore keyboard focus", async ({ pa
   await expect(details).toBeFocused();
   expect((await row.boundingBox())!.height).toBe(before);
   expect(await menu.evaluate((element) => element.closest(".admin-table-scroll"))).toBeNull();
+  const popupStyle = await menu.evaluate((element) => {
+    const { backgroundColor, borderTopWidth } = getComputedStyle(element);
+    return { backgroundColor, borderWidth: parseFloat(borderTopWidth) };
+  });
+  expect.soft(popupStyle.backgroundColor).toBe("rgb(255, 255, 255)");
+  expect.soft(popupStyle.borderWidth).toBeGreaterThan(0);
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Ver transacciones del proveedor" })).toBeFocused();
   await page.keyboard.press("Escape");
