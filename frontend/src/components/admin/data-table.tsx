@@ -2,39 +2,53 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { useRef } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { ArrowRight, CircleAlert, EllipsisVertical, ExternalLink, Eye } from "lucide-react";
 import { type AdminFilters, updateFilter, writeFilters } from "@/lib/admin/query";
+import { CopyIdentifier, UUID } from "./copy-identifier";
 
-export type RowAction = { label: string; href?: string; newTab?: boolean; disabled?: string; onClick?: () => void };
+export type RowAction = { label: string; href?: string; newTab?: boolean; disabled?: string; destructive?: boolean; onClick?: () => void };
 
 export function RowActionsMenu({ actions, rowLabel }: { actions: readonly RowAction[]; rowLabel: string }) {
-  const menu = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const regular = actions.filter((action) => !action.destructive);
+  const destructive = actions.filter((action) => action.destructive);
+  const renderItem = ({ label, href, newTab, disabled, destructive, onClick }: RowAction) => {
+    const Icon = destructive ? CircleAlert : newTab ? ExternalLink : href ? ArrowRight : Eye;
+    const content = <><Icon size={16} aria-hidden />{label}</>;
+    return href && !disabled
+      ? <Menu.LinkItem key={label} className="admin-menu-item" closeOnClick
+          render={<Link href={href} target={newTab ? "_blank" : undefined} rel={newTab ? "noopener noreferrer" : undefined} />}>
+          {content}
+        </Menu.LinkItem>
+      : <Menu.Item key={label} className="admin-menu-item" disabled={Boolean(disabled)}
+          title={disabled} aria-description={disabled} data-destructive={destructive || undefined} onClick={onClick}>
+          {content}
+        </Menu.Item>;
+  };
   return (
-    <details ref={menu} onClick={(event) => event.stopPropagation()} className="admin-row-menu">
-      <summary aria-label={`Acciones: ${rowLabel}`}>⋮</summary>
-      <ul>
-        {actions.map(({ label, href, newTab, disabled, onClick }) => (
-          <li key={label}>
-            {disabled ? <button type="button" aria-disabled title={disabled}>{label}</button>
-              : href ? <Link href={href} target={newTab ? "_blank" : undefined} rel={newTab ? "noopener noreferrer" : undefined} onClick={() => { if (menu.current) menu.current.open = false; }}>{label}</Link>
-              : <button type="button" onClick={() => { if (menu.current) menu.current.open = false; onClick?.(); }}>{label}</button>}
-          </li>
-        ))}
-      </ul>
-    </details>
+    <div className="admin-row-menu" onClick={(event) => event.stopPropagation()}>
+      <Menu.Root onOpenChange={(open, { reason }) => {
+        if (!open && reason === "outside-press") {
+          requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+        }
+      }}>
+        <Menu.Trigger ref={trigger} className="admin-row-menu-trigger" aria-label={`Acciones: ${rowLabel}`}>
+          <EllipsisVertical size={18} aria-hidden />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner className="admin-menu-positioner" positionMethod="fixed" align="end" sideOffset={6} collisionPadding={8}>
+            <Menu.Popup className="admin-menu-popup">
+              {regular.map(renderItem)}
+              {regular.length > 0 && destructive.length > 0 && <Menu.Separator className="admin-menu-separator" />}
+              {destructive.map(renderItem)}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
   );
-}
-
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-
-function CopyIdentifier({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return <button className="admin-copy" type="button" aria-label={`Copiar ${label}: ${value}`}
-    onBlur={() => setCopied(false)}
-    onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false)); }}>
-    {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-  </button>;
 }
 
 type Column<T> = {
@@ -68,7 +82,7 @@ export function DataTable<T>({ columns, rows, rowId, rowLabel, onDetail, actions
           ))}{actions && <th className="admin-actions-cell" scope="col"><span className="sr-only">Acciones</span></th>}</tr></thead>
           <tbody>{rows.map((row) => (
             <tr key={rowId(row)} onClick={onDetail ? (event) => {
-              if (!(event.target as Element).closest("a,button,summary,details")) onDetail(row);
+              if (!(event.target as Element).closest("a,button,.admin-row-menu")) onDetail(row);
             } : undefined}>
               {columns.map(({ title, cell, format, identifier, href: cellHref }, index) => {
                 const raw = identifier?.(row);
