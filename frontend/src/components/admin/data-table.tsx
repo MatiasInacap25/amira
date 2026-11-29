@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowRight, Check, CircleAlert, Copy, EllipsisVertical, ExternalLink, Eye } from "lucide-react";
+import { ArrowRight, CircleAlert, EllipsisVertical, ExternalLink, Eye } from "lucide-react";
 import { type AdminFilters, updateFilter, writeFilters } from "@/lib/admin/query";
+import { CopyIdentifier, UUID } from "./copy-identifier";
 
 export type RowAction = { label: string; href?: string; newTab?: boolean; disabled?: string; destructive?: boolean; onClick?: () => void };
 
@@ -48,17 +49,6 @@ export function RowActionsMenu({ actions, rowLabel }: { actions: readonly RowAct
       </Menu.Root>
     </div>
   );
-}
-
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-
-function CopyIdentifier({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return <button className="admin-copy" type="button" aria-label={`Copiar ${label}: ${value}`}
-    onBlur={() => setCopied(false)}
-    onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false)); }}>
-    {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-  </button>;
 }
 
 type Column<T> = {

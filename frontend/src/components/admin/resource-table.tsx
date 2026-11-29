@@ -14,25 +14,10 @@ import { StatusBadge } from "./status-badge";
 import { PayoutRelease } from "./payout-release";
 import { AdminTranscript } from "./transcript";
 import { LocationSelect, locationName } from "./location-select";
+import { DetailView } from "./detail-view";
 
 type Mutation = { action: string; label: string; reason?: boolean };
 const DESTRUCTIVE_ACTIONS = new Set(["block", "suspend", "unpublish", "revoke", "disable", "reject", "hide", "cancel", "refund", "deactivate", "delete", "close"]);
-const extraLabels: Record<string, string> = {
-  phone: "Teléfono", created_at: "Fecha de registro", assurance: "Aseguramiento de sesión",
-  claims: "Reclamos", recent_services: "Últimos servicios", open_services: "Servicios abiertos", service_types: "Servicios ofrecidos",
-  driver_list: "Conductores", vehicle_list: "Vehículos", rating_list: "Valoraciones recientes",
-  service_counts: "Servicios por estado", refunded: "Total reembolsado", paid_out: "Desembolsos recibidos",
-  review_reason: "Motivo de la revisión", resolution: "Resolución", resolution_reason: "Motivo de la resolución",
-  resolved_at: "Resuelto el", service_status: "Estado del servicio", payment_status: "Estado del pago", payout_status: "Estado del desembolso",
-  started_at: "Inicio del servicio", completed_at: "Término del servicio", cancelled_at: "Cancelación del servicio",
-  origin_address: "Dirección de origen", destination_address: "Dirección de destino", cargo_measurements: "Medidas de carga",
-  estimated_weight: "Peso estimado", estimated_volume: "Volumen estimado", linked_quotes: "Cotizaciones", is_exclusive: "Exclusividad",
-  payment_confirmed_at: "Pago confirmado", net: "Neto", iva: "IVA del servicio", commission: "Comisión", carrier_amount: "Neto del transportista",
-  linked_services: "Servicios vinculados", ordered_stops: "Paradas", assigned_crew: "Vehículo y conductor",
-  transactions: "Transacciones del proveedor", refunds: "Reembolsos",
-  confirmed_at: "Confirmado el", quotation_id: "Cotización", bank_status: "Cuenta bancaria", verifications: "Historial de verificaciones", assignments: "Asignaciones", description: "Descripción",
-  accepted_at: "Aceptada", revoked_at: "Revocada", year: "Año",
-};
 const labels: Record<string, string> = {
   company: "Empresa", independent_driver: "Conductor independiente", independent: "Independiente", blocked: "Bloqueado", active: "Activo",
   inactive: "Desactivado", region: "Región", commune: "Comuna", user: "Usuario", profile: "Perfil",
@@ -235,10 +220,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
           {detail.images.filter((image): image is string => typeof image === "string").map((image, index) =>
             <a className="underline" key={image} href={image} target="_blank" rel="noopener noreferrer">Ver imagen {index + 1}</a>)}
         </section>}
-        {pathname.endsWith("/servicios") && (watching || detail.last_location != null) &&
-          <section className="admin-card" aria-label="Última ubicación"><h3 className="font-semibold">{watching ? "Ubicación en vivo" : "Última ubicación"}</h3>
-            <p>{detail.last_location ? valueOf(detail.last_location) : "Sin ubicación disponible."}</p>
-          </section>}
+        {pathname.endsWith("/servicios") && watching && <p className="sr-only">Ubicación actualizándose automáticamente.</p>}
         {pathname.endsWith("/documentos") && <div className="mb-4 grid gap-4 sm:grid-cols-2">
           <section>
             <h3 className="mb-2 font-semibold">Certificado PDF</h3>
@@ -247,8 +229,6 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
           <section>
             <h3 className="mb-2 font-semibold">Resultado automático{typeof detail.provider === "string" ? ` · ${detail.provider}` : ""}</h3>
             <p>{valueOf(detail.result, { key: "result", label: "Resultado automático" })}</p>
-            <h3 className="my-2 font-semibold">Anotaciones</h3>
-            <div className="break-words">{valueOf(detail.annotations)}</div>
           </section>
         </div>}
         {pathname.endsWith("/documentos") && detail.status === "in_review" && <div className="mb-4 flex gap-2">
@@ -257,13 +237,8 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         </div>}
         {[["evidence_url", "Ver evidencia del cliente"], ["delivery_url", "Ver foto de entrega"]].map(([key, label]) =>
           typeof detail[key] === "string" ? <p key={key}><a className="underline" target="_blank" rel="noopener noreferrer" href={detail[key]}>{label}</a></p> : null)}
-        <dl className="grid gap-2">
-        {resource.fields.map((field) => <div key={field.key}><dt className="font-semibold">{field.label}</dt><dd className="break-words">
-          {field.format === "location" ? locationName(detail.commune_name, detail.region_name) : valueOf(detail[field.key], field)}
-        </dd></div>)}
-        {Object.entries(extraLabels).filter(([key]) => key in detail && !resource.fields.some((field) => field.key === key)).map(([key, label]) =>
-          <div key={key}><dt className="font-semibold">{label}</dt><dd className="break-words">{valueOf(detail[key], key.endsWith("_at") ? { key, label, format: "date" } : ["refunded", "paid_out", "net", "iva", "commission", "carrier_amount"].includes(key) ? { key, label, format: "money" } : undefined)}</dd></div>)}
-        </dl></> : <p>No se pudo cargar el registro.</p>}
+        <DetailView resource={resource} row={detail} />
+      </> : <p>No se pudo cargar el registro.</p>}
     </DetailDrawer>}
     {mutation && <Dialog title={`${mutation.choice.label}: ${title(mutation.row)}`}
       consequence={mutation.choice.action === "suspend" ? `El perfil se ocultará. Sus ${Number(mutation.row.open_services ?? 0)} servicios abiertos no se cancelarán.` : mutation.choice.action === "delete" ? "El tipo de servicio se eliminará de forma permanente."

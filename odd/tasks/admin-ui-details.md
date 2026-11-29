@@ -33,8 +33,8 @@ Branch: `feat/admin-ui-details` from `develop` (worktree `/mnt/data/projects/ami
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
 | T1 | S1 | inline | verified | `04b72c0` |
-| T2 | S3 | inline after delegated mapping | verified | `feat(admin): display location names in provider records` |
-| T3 | S2 | delegated (Codex, herdr) | pending | |
+| T2 | S3 | inline after delegated mapping | verified with accepted advisory | `502e265` |
+| T3 | S2 | inline | verified | |
 | T4 | S4 | delegated (Codex, herdr) | pending | |
 
 Route reason: T1 is an inline shared-table change. Independent read-only mapping identified the shared provider projection and existing location catalog for T2, and the detail payloads for T3. Delivery is four local work-unit commits; no remote Git operations.
@@ -47,3 +47,6 @@ Route reason: T1 is an inline shared-table change. Independent read-only mapping
 - L4: T2–T4 are pending. The required mapping worker could not launch with its configured model; no T2 source changes were made.
 - L5 (2026-11-27, user): "Yes: use gpt-6.2-sol (the model you are running on) for the mapping step instead of gpt-6.1-luna/gpt-6-luna, then continue with T2–T4 of odd/tasks/admin-ui-details.md, one conventional commit per task, no attribution, no remote git."
 - L6: T2/S3 adds nullable named locations to provider list/detail while preserving codes, region filtering and CSV headers. The admin selectors reuse the marketplace catalog and submit codes. Backend and Playwright regressions reproduced the missing names before implementation; 33 backend admin tests, 19 admin Playwright tests, lint and TypeScript passed. T1 native assessment: medium, under budget.
+- L7 (2026-11-27, user): "No, do not add the catalog-outage fallback (user decision: out of scope for the demo; record it in the spec Log as an accepted advisory). Keep 502e265 as is and continue with T3 and T4 of odd/tasks/admin-ui-details.md. Quota is low: prioritize T3 implementation + its checks, then T4 screenshots; one conventional commit per task, no attribution, no remote git."
+- L8: Accepted advisory: a sustained, uncached catalog outage prevents selecting a different commune by name; clearing and retry remain available. The two outage regressions passed (21 admin Playwright tests total), as did TypeScript and changed-file lint. T2's native review stopped without approval; the user accepted this known demo limitation and left its commit unchanged.
+- L9: T3/S2 replaces generic flattened detail output with resource-configured sections and compact related records, including localized dates, money, booleans, enums, status badges and copyable IDs. Specialized PDF, evidence and transcript workflows remain separate. The provider detail and document annotation regressions were RED before implementation and GREEN afterward; all 22 admin Playwright tests, changed-file lint, TypeScript and `git diff --check` passed. `graphify update .` completed (SQL extractor warning: `tree_sitter_sql` unavailable).

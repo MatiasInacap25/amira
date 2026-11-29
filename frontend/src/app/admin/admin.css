@@ -39,6 +39,19 @@
 .admin-close { position: absolute; inset: 17px 13px auto auto; z-index: 1; padding: 5px; }
 .admin-frame dialog::backdrop { background: rgb(15 23 42 / .45); }
 .admin-detail { inset: 0 0 0 auto; width: min(480px, 100vw); padding: 24px; overflow-y: auto; }
+.admin-detail-content { display: grid; gap: 18px; }
+.admin-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block-end: 12px; border-bottom: 1px solid var(--lp-line); }
+.admin-detail-identity, .admin-detail-grid { display: grid; gap: 3px; }
+.admin-detail-identity { grid-template-columns: auto auto; align-items: center; font-size: .8125rem; color: var(--lp-muted); }
+.admin-detail-section { display: grid; gap: 9px; }
+.admin-detail-section h3 { color: var(--lp-ink); font-size: .9375rem; font-weight: 700; }
+.admin-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.admin-detail-field { min-width: 0; }
+.admin-detail-field dt { color: var(--lp-muted); font-size: .75rem; font-weight: 600; }
+.admin-detail-field dd { color: var(--lp-ink); font-size: .875rem; overflow-wrap: anywhere; }
+.admin-detail-records { display: grid; gap: 8px; }
+.admin-detail-record { padding: 10px; border: 1px solid var(--lp-line); border-radius: var(--lp-r-sm); background: var(--lp-bg); }
+.admin-detail-record .admin-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin-table-scroll { position: relative; overflow-x: auto; border: 1px solid var(--lp-line); border-radius: var(--lp-r-md); background: var(--lp-card); }
 .admin-table-scroll table { width: 100%; border-collapse: collapse; text-align: left; }
 .admin-table-scroll td, .admin-table-scroll th { padding: 10px 14px; border-bottom: 1px solid var(--lp-line); }
@@ -118,6 +131,7 @@ a.admin-card:hover { border-color: var(--lp-action); }
 }
 @media (max-width: 639.98px) {
   .admin-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-detail-grid, .admin-detail-record .admin-detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .admin-filters { gap: 14px; min-width: 0; }

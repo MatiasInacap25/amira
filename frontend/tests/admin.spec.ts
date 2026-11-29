@@ -231,6 +231,28 @@ test("a provider edit can retry the catalog and clear a commune", async ({ page,
   expect(sentCommune).toBeNull();
 });
 
+test("provider details group localized fields, expose copy, and fit on a phone", async ({ page, context }) => {
+  await login(context, true);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = "56789012-1234-4234-8234-123456789abc";
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/proveedores?detail=${id}`);
+  const drawer = page.getByRole("dialog", { name: "Transportista de prueba" });
+  await expect(drawer.getByText("Activo", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
+  const location = drawer.getByRole("region", { name: "Ubicación" });
+  await expect(location).toContainText("Providencia, Región Metropolitana");
+  await expect(drawer).not.toContainText("13123");
+  await expect(drawer).not.toContainText("commune_code");
+  await expect(drawer.getByText("Sí", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: `Copiar ID: ${id}` }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+  const grid = drawer.getByRole("region", { name: "Perfil" }).locator("dl");
+  await expect(grid).toHaveCSS("grid-template-columns", /^\S+px \S+px$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(grid).toHaveCSS("grid-template-columns", /^\S+px$/);
+});
+
 test("payment table separates cells and copies UUIDs without changing detail links", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await login(context, true);
@@ -338,7 +360,11 @@ test("document rejection requires a reason and opens the next pending document",
     await route.fulfill({ status: 200, json: { status: "updated" } });
   });
   await page.goto("/admin/documentos?detail=doc-1");
-  await page.getByRole("dialog", { name: "Conductor de prueba" }).getByRole("button", { name: "Rechazar" }).click();
+  const drawer = page.getByRole("dialog", { name: "Conductor de prueba" });
+  await expect(drawer.getByRole("heading", { name: "Anotaciones" })).toBeVisible();
+  await expect(drawer.getByRole("region", { name: "Anotaciones" })).toContainText("Multas");
+  await expect(drawer).toContainText("23-11-2026 09:00");
+  await drawer.getByRole("button", { name: "Rechazar" }).click();
   const confirmation = page.getByRole("dialog", { name: "Rechazar: Conductor de prueba" });
   await confirmation.getByRole("button", { name: "Confirmar" }).click();
   expect(sentReason).toBeUndefined();
