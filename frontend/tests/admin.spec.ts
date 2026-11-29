@@ -2,6 +2,14 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { expect, test, type BrowserContext } from "@playwright/test";
 
+// The admin specs exercise and capture scrollbars even in headless Chromium.
+test.use({
+  launchOptions: {
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+  },
+});
+
 for (const path of ["/admin", "/admin/auditoria"]) {
   test(`sign-in is required for ${path}`, async ({ page }) => {
     await page.goto(path);
@@ -68,6 +76,61 @@ test("row actions float above the table and restore keyboard focus", async ({ pa
   await trigger.click();
   await details.click();
   await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test.describe("admin table scrollbars", () => {
+  for (const width of [1440, 390]) {
+    test(`wide payment tables expose all columns at ${width}px`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(context, true);
+      await page.goto("/admin/pagos");
+      const scroller = page.locator(".admin-table-scroll");
+      const lastCell = scroller.getByRole("row").nth(1).getByRole("cell").last();
+      const expectPageToFit = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      };
+      await expectPageToFit();
+      await expect(lastCell).not.toBeInViewport();
+
+      const bar = await scroller.evaluate((node: HTMLElement) => {
+        const rect = node.getBoundingClientRect();
+        const borderBottom = parseFloat(getComputedStyle(node).borderBottomWidth);
+        return {
+          left: rect.left + node.clientLeft,
+          right: rect.left + node.clientLeft + node.clientWidth,
+          bottom: rect.bottom - borderBottom,
+          height: node.offsetHeight - node.clientHeight - node.clientTop - borderBottom,
+          overflow: node.scrollWidth - node.clientWidth,
+        };
+      });
+      expect(bar.overflow).toBeGreaterThan(0);
+      expect(bar.height).toBeGreaterThan(0);
+      expect(bar.height).toBeLessThanOrEqual(12);
+      const y = bar.bottom - bar.height / 2;
+      await page.mouse.move(bar.left + 16, y);
+      await page.mouse.down();
+      await page.mouse.move(bar.right - 2, y, { steps: 10 });
+      await page.mouse.up();
+
+      await expect(lastCell).toBeInViewport({ ratio: 0.99 });
+      expect(await scroller.evaluate((node) => node.scrollWidth - node.clientWidth - node.scrollLeft)).toBeLessThanOrEqual(1);
+      await expectPageToFit();
+      await lastCell.getByRole("button", { name: /^Acciones:/ }).click();
+      await expect(page.getByRole("menu").getByRole("menuitem", { name: "Ver detalle" })).toBeVisible();
+    });
+  }
+
+  test("tables that fit do not reserve a scrollbar", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await login(context, true);
+    await page.goto("/admin/finanzas");
+    const scroller = page.locator(".admin-table-scroll").first();
+    await expect(scroller.getByRole("table")).toBeVisible();
+    expect(await scroller.evaluate((node: HTMLElement) => ({
+      horizontalOverflow: node.scrollWidth - node.clientWidth,
+      scrollbarHeight: node.offsetHeight - node.clientHeight - node.clientTop - parseFloat(getComputedStyle(node).borderBottomWidth),
+    }))).toEqual({ horizontalOverflow: 0, scrollbarHeight: 0 });
+  });
 });
 
 test("admin sidebar follows navigation and browser history", async ({ page, context }) => {

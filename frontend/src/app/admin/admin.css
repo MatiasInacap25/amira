@@ -53,6 +53,14 @@
 .admin-detail-record { padding: 10px; border: 1px solid var(--lp-line); border-radius: var(--lp-r-sm); background: var(--lp-bg); }
 .admin-detail-record .admin-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin-table-scroll { position: relative; overflow-x: auto; border: 1px solid var(--lp-line); border-radius: var(--lp-r-md); background: var(--lp-card); }
+/* An explicit WebKit scrollbar size keeps it visible in overlay mode.
+   Standard non-auto values would override the pseudo-element styles. */
+.admin-table-scroll::-webkit-scrollbar { height: 8px; }
+.admin-table-scroll::-webkit-scrollbar-track { background: var(--lp-surface); }
+.admin-table-scroll::-webkit-scrollbar-thumb { background: var(--lp-muted); border-radius: var(--lp-r-sm); }
+@supports not selector(::-webkit-scrollbar) {
+  .admin-table-scroll { scrollbar-width: thin; scrollbar-color: var(--lp-muted) var(--lp-surface); }
+}
 .admin-table-scroll table { width: 100%; border-collapse: collapse; text-align: left; }
 .admin-table-scroll td, .admin-table-scroll th { padding: 10px 14px; border-bottom: 1px solid var(--lp-line); }
 .admin-table-scroll :is(td, th) + :is(td, th) { border-inline-start: 1px solid var(--lp-line); }
