@@ -34,8 +34,11 @@ Objective: every freight service gets a carta de porte (Código de Comercio arts
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1–S5 | Codex (herdr, user request) | pending | — |
+| T1 | S1–S5 | Codex (herdr, user request) | complete; release review pending | `5faf6b7` |
 
 ## Log
 - L1 (2026-11-30) User request: "vamos con la guia de despacho, para esto seria necesario exigir m3 y kg pero no en todos los servicios verdad?"; after research, "la carta de porte de servicio es un documento oficial?" and "si" to hand the carta de porte to Codex.
 - L2 (2026-11-30) Risk high: migration (item 1), service state gate (item 3) → native review before shipping.
+- L3 (2026-11-30) Implemented S1–S5 in `5faf6b7`. New requests store a required weight in the existing column and a positive package count in migration `20261130_0005`; shared-volume handling is unchanged. Each service has a private printable waybill; the first signature freezes the reviewed draft. Start checks both signatures for non-legacy services, and provider signing rechecks driver assignment under the service lock.
+- L4 (2026-11-30) RED: 12 initial backend failures (one existing invalid-weight case already passed), one authorization-race regression, three browser cases, and one Node case. GREEN: 158 focused backend tests passed. Full backend: 1,509 passed, 202 skipped, 1 xfailed; the only failure was the existing missing-configuration payment adapter test. Alembic reported one head and rendered upgrade/downgrade SQL offline.
+- L5 (2026-11-30) Frontend lint, Node (276 passed, one existing TODO), and production build passed. All 138 affected Playwright cases passed across runs: initial 135 passed; the updated shared-choice fixture and two auth timeouts all passed in the targeted rerun, along with the quote field and both signing/printing cases. Browser and build used the bundled Geist font via an uncommitted local fixture. `git diff --check` passed. No dotenv, live database/storage, or remote Git operations were used.
