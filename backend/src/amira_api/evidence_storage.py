@@ -114,6 +114,21 @@ def _request_image_storage(settings: Settings) -> EvidenceStorage:
     )
 
 
+def get_tax_evidence_storage_resolver(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Callable[[], EvidenceStorage]:
+    def resolve() -> EvidenceStorage:
+        bucket = (settings.tax_evidence_bucket or "").strip()
+        if not settings.supabase_url or settings.supabase_service_role_key is None or not bucket:
+            raise HTTPException(503, "El almacenamiento de comprobantes no está disponible.")
+        return _supabase_storage(settings.supabase_url, settings.supabase_service_role_key.get_secret_value(), bucket)
+
+    return resolve
+
+
+TaxEvidenceStorage = Annotated[Callable[[], EvidenceStorage], Depends(get_tax_evidence_storage_resolver)]
+
+
 @lru_cache
 def _supabase_storage(base_url: str, service_role_key: str, bucket: str) -> EvidenceStorage:
     # Imported here: the adapter imports EvidenceStorageError from this module.

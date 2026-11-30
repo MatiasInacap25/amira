@@ -4,11 +4,12 @@ Only the owner of a provider ``Perfil`` may use these routes (see ``invitation_r
 account gets 403. Publishing makes the profile visible in public provider search; unpublishing hides it again.
 """
 
+import logging
 from typing import Annotated
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Response, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
@@ -17,6 +18,7 @@ from amira_api.auth import AuthenticatedUser, get_current_user
 from amira_api.clock import as_utc, utc_now
 from amira_api.db import get_db_session
 from amira_api.driver_verification import is_driver_verified
+from amira_api.evidence_storage import EvidenceStorage, EvidenceStorageError, PhotoType, TaxEvidenceStorage, detect_photo_type, read_capped
 from amira_api.invitation_routes import _owned_provider
 from amira_api.provider_contract import accepted_acceptance
 from amira_api.provider_insurance import has_counting_policy
@@ -32,9 +34,14 @@ from amira_api.provider_profile_schemas import (
     ProviderProfileView,
     ProviderTaxDataUpdate,
     ProviderTaxDataView,
+    TaxEvidenceUrl,
 )
 from amira_api.provider_tax import provider_tax_identity
 from amira_api.service_type_visibility import hidden_service_type_clause, visible_service_type_clause
+from amira_api.settings import Settings, get_settings
+
+logger = logging.getLogger(__name__)
+AppSettings = Annotated[Settings, Depends(get_settings)]
 
 router = APIRouter(prefix="/api/provider/profile", tags=["provider-profile"])
 
@@ -108,6 +115,10 @@ def tax_data_view(profile: Perfil) -> ProviderTaxDataView:
         boleta_enabled_declared_at=(
             as_utc(profile.boleta_enabled_declared_at) if profile.boleta_enabled_declared_at is not None else None
         ),
+        has_evidence=profile.tax_evidence_key is not None,
+        evidence_uploaded_at=(
+            as_utc(profile.tax_evidence_uploaded_at) if profile.tax_evidence_uploaded_at is not None else None
+        ),
         status=profile.tax_status,
         rejection_reason=profile.tax_rejection_reason,
         reviewed_at=as_utc(profile.tax_reviewed_at) if profile.tax_reviewed_at is not None else None,
@@ -166,12 +177,118 @@ def update_provider_tax_data(
     if not profile.boleta_enabled_declared:
         profile.boleta_enabled_declared = update.boleta_enabled_declared
         profile.boleta_enabled_declared_at = utc_now()
-    profile.tax_status = "pending"
-    profile.tax_rejection_reason = None
-    profile.tax_reviewed_at = None
+    _return_tax_data_to_review(profile)
     response = tax_data_view(profile)
     session.commit()
     return response
+
+
+def _return_tax_data_to_review(profile: Perfil) -> None:
+    profile.tax_status = "pending"
+    profile.tax_rejection_reason = None
+    profile.tax_reviewed_at = None
+
+
+def _discard_tax_evidence(storage: EvidenceStorage, key: str | None) -> None:
+    if key is None:
+        return
+    try:
+        storage.delete(key)
+    except EvidenceStorageError:
+        logger.warning("Could not delete unreferenced tax evidence.", exc_info=True)
+
+
+def _require_submitted_tax_data(profile: Perfil) -> None:
+    if profile.tax_status is None or not profile.boleta_enabled_declared:
+        raise HTTPException(409, "Guarda la declaración de boleta electrónica antes de adjuntar un comprobante.")
+
+
+@router.post("/tax-data/evidence", response_model=ProviderTaxDataView, status_code=201)
+def upload_tax_evidence(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
+    file: Annotated[UploadFile, File()],
+) -> ProviderTaxDataView:
+    _, profile, _, _ = _owned_provider(session, current_user.id)
+    profile_id = profile.id
+    storage = resolve_storage()
+    _require_submitted_tax_data(profile)
+    data = read_capped(file, settings.tax_evidence_max_bytes)
+    if data is None:
+        raise HTTPException(413, "El comprobante supera el tamaño permitido.")
+    file_type = PhotoType("application/pdf", "pdf") if data.startswith(b"%PDF-") else detect_photo_type(data[:12])
+    if file_type is None:
+        raise HTTPException(415, "El comprobante debe ser un archivo PDF, JPEG, PNG o WebP.")
+
+    # Put the object first without holding the profile row lock during network I/O.
+    session.rollback()
+    key = f"tax-evidence/{profile_id}/{uuid4()}.{file_type.extension}"
+    try:
+        storage.upload(key, data, file_type.content_type)
+    except EvidenceStorageError as error:
+        raise HTTPException(502, "No pudimos guardar el comprobante. Inténtalo nuevamente.") from error
+
+    try:
+        _, profile, _, _ = _owned_provider(session, current_user.id, lock=True)
+        if profile.id != profile_id:
+            raise HTTPException(409, "El perfil cambió. Vuelve a intentar la carga.")
+        _require_submitted_tax_data(profile)
+        previous_key = profile.tax_evidence_key
+        profile.tax_evidence_key = key
+        profile.tax_evidence_uploaded_at = utc_now()
+        _return_tax_data_to_review(profile)
+        updated = tax_data_view(profile)
+        session.flush()
+    except Exception:
+        session.rollback()
+        _discard_tax_evidence(storage, key)
+        raise
+
+    try:
+        session.commit()
+    except Exception:
+        # A lost commit acknowledgement can mean either key is still referenced.
+        logger.warning("Tax evidence commit outcome is unknown; leaving both objects in storage.")
+        session.rollback()
+        raise
+
+    _discard_tax_evidence(storage, previous_key)
+    return updated
+
+
+@router.get("/tax-data/evidence/url", response_model=TaxEvidenceUrl)
+def get_tax_evidence_url(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
+    response: Response,
+) -> TaxEvidenceUrl:
+    _, profile, _, _ = _owned_provider(session, current_user.id)
+    key = profile.tax_evidence_key
+    if key is None:
+        raise HTTPException(404, "No se encontró el comprobante.")
+    ttl = settings.tax_evidence_url_ttl_seconds
+    try:
+        url = resolve_storage().create_signed_url(key, ttl)
+    except EvidenceStorageError as error:
+        raise HTTPException(502, "No pudimos crear el enlace del comprobante. Inténtalo nuevamente.") from error
+    response.headers["Cache-Control"] = "no-store"
+    return TaxEvidenceUrl(url=url, expires_in=ttl)
+
+
+@router.delete("/tax-data/evidence", response_model=ProviderTaxDataView)
+def delete_tax_evidence(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage,
+) -> ProviderTaxDataView:
+    _, profile, _, _ = _owned_provider(session, current_user.id, lock=True)
+    key = profile.tax_evidence_key
+    if key is None:
+        raise HTTPException(404, "No se encontró el comprobante.")
+    storage = resolve_storage()
+    profile.tax_evidence_key = None
+    profile.tax_evidence_uploaded_at = None
+    _return_tax_data_to_review(profile)
+    updated = tax_data_view(profile)
+    session.commit()
+    _discard_tax_evidence(storage, key)
+    return updated
 
 
 @router.get("/payout-account", response_model=ProviderPayoutAccountView)

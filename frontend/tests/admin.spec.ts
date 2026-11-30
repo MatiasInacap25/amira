@@ -447,6 +447,21 @@ test("admin layout fits the phone viewport and scrolls wide tables locally", asy
   }
 });
 
+test("admin provider tax detail shows a signed evidence link or an empty state", async ({ page, context }) => {
+  await login(context, true);
+  await page.goto("/admin/proveedores?detail=provider-1");
+  let tax = page.getByRole("dialog", { name: "Transportista tributario" }).getByRole("region", { name: "Datos tributarios" });
+  await expect(tax.getByText("Comprobante de boleta electrónica", { exact: true })).toBeVisible();
+  const link = tax.getByRole("link", { name: "Ver", exact: true });
+  await expect(link).toHaveAttribute("href", "https://storage.example.test/boleta.pdf?token=test");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+  await page.goto("/admin/proveedores?detail=provider-2");
+  tax = page.getByRole("dialog", { name: "Transportista sin enviar" }).getByRole("region", { name: "Datos tributarios" });
+  await expect(tax.getByText("Sin comprobante", { exact: true })).toBeVisible();
+  await expect(tax.getByRole("link", { name: "Ver", exact: true })).toHaveCount(0);
+});
+
 test("admin filters provider tax data and sends approval and rejection with a reason", async ({ page, context }) => {
   await login(context, true);
   const submitted: { action: string; body: unknown }[] = [];

@@ -1,13 +1,17 @@
 import type { AdminResource, ResourceField } from "./resources";
 
-export type DetailField = ResourceField & { link?: string; linkKey?: string };
+export type DetailField = Omit<ResourceField, "format"> & {
+  format?: ResourceField["format"] | "taxEvidence";
+  link?: string;
+  linkKey?: string;
+};
 export type DetailSection = { title: string; fields: (string | DetailField)[]; collection?: string; record?: string; recordStatus?: DetailField };
 type DetailLayout = { title: string; sections: DetailSection[] };
 
 const group = (title: string, ...fields: DetailSection["fields"]): DetailSection => ({ title, fields });
 const list = (title: string, collection: string, ...fields: DetailField[]): DetailSection => ({ title, collection, fields });
 const nested = (title: string, record: string, ...fields: DetailField[]): DetailSection => ({ title, record, fields });
-const field = (key: string, label: string, format?: ResourceField["format"]): DetailField => ({ key, label, format });
+const field = (key: string, label: string, format?: DetailField["format"]): DetailField => ({ key, label, format });
 const link = (key: string, label: string, section: string, linkKey?: string): DetailField => ({ key, label, link: section, linkKey });
 const provider = link("provider", "Proveedor", "proveedores", "provider_id");
 const service = link("service_id", "Servicio", "servicios");
@@ -45,6 +49,7 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
       field("declares_active_activities", "Declaración de inicio de actividades vigente", "yesno"),
       field("boleta_enabled_declared", "Declaración de habilitación de boleta electrónica", "yesno"),
       date("boleta_enabled_declared_at", "Fecha de declaración de habilitación"),
+      field("has_evidence", "Comprobante de boleta electrónica", "taxEvidence"),
       date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
       recordStatus: status("tax_status", "Estado tributario") },
     nested("Contrato aceptado", "contract_acceptance", field("version", "Versión"), date("accepted_at", "Aceptado el"),

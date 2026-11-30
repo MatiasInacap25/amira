@@ -139,17 +139,19 @@ const server = createServer((request, response) => {
       }];
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
     }
-    if (url.pathname === "/api/admin/people/providers" || url.pathname === "/api/admin/people/providers/provider-1") {
+    if (url.pathname === "/api/admin/people/providers" || url.pathname === "/api/admin/people/providers/provider-1" || url.pathname === "/api/admin/people/providers/provider-2") {
       const first = { id: "provider-1", name: "Transportista tributario", kind: "company",
         company_tax_id: "76111222-3", published: true, status: "active", tax_status: "pending", tax_review_pending: true };
       const second = { id: "provider-2", name: "Transportista sin enviar", kind: "independent_driver",
         published: false, status: "active", tax_status: "not_submitted", tax_review_pending: false };
       const detail = url.pathname.split("/")[5];
+      if (detail === second.id) return send(response, 200, { ...second, tax_data: { has_evidence: false, evidence_url: null } });
       if (detail === first.id) return send(response, 200, { ...first, tax_data: {
         legal_name: "Transportes Tributarios SpA", tax_id: "76111222-3", activity_code: "492300",
         activity_description: "TRANSPORTE_CARGA", tax_address: "Calle de prueba 10",
         tax_commune_code: "13101", commune_name: "Santiago", region_name: "Región Metropolitana", activity_start_date: "2021-06-01", declares_active_activities: true,
         boleta_enabled_declared: true, boleta_enabled_declared_at: "2026-11-30T12:00:00Z",
+        has_evidence: true, evidence_url: "https://storage.example.test/boleta.pdf?token=test",
       }, contract_acceptance: { version: "2026-11-29", accepted_at: "2026-11-29T15:30:00Z", ip: "203.0.113.9", current: true },
       counting_policy: { id: "pol-9", insurer: "Seguros Andes", policy_number: "POL-9", coverage_type: "carga", insured_amount: 50000000,
         valid_from: "2026-11-01", valid_to: "2027-11-01" } });

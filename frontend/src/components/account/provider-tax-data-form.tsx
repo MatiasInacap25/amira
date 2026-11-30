@@ -1,16 +1,21 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RegionCommuneSelect } from "@/components/marketplace/region-commune-select";
 import { currentAccessToken } from "@/lib/provider-request-access";
-import { requestTaxData, saveTaxData, taxDataErrorMessage, type ProviderTaxData, type ProviderTaxDataInput } from "@/lib/provider-tax-data-api";
+import {
+  removeTaxEvidence, requestTaxData, requestTaxEvidenceUrl, saveTaxData, taxDataErrorMessage, uploadTaxEvidence,
+  type ProviderTaxData, type ProviderTaxDataInput,
+} from "@/lib/provider-tax-data-api";
+import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
 import { createClient } from "@/lib/supabase/client";
 import { PROVIDER_PROFILE_QUERY_KEY } from "./provider-profile-form";
 
 type OwnerProps = { ownerId: string; isCompany: boolean };
 const taxQueryKey = (ownerId: string) => ["provider-tax-data", ownerId] as const;
 const headingId = "provider-tax-data-heading";
+const evidenceHelpId = "provider-tax-evidence-help";
 const boletaHelpId = "provider-tax-boleta-help";
 const activityCode = "492300";
 const activityDescription = "Transporte de carga por carretera";
@@ -76,14 +81,43 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
   const [location, setLocation] = useState({ regionCode: "", communeCode: data.tax_commune_code ?? "" });
   const [declared, setDeclared] = useState(data.declares_active_activities);
   const [boletaDeclared, setBoletaDeclared] = useState(data.boleta_enabled_declared);
+  const evidenceInput = useRef<HTMLInputElement>(null);
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const evidenceLink = useMutation({
+    mutationFn: async () => requestTaxEvidenceUrl(await currentAccessToken(ownerId)),
+    gcTime: 0,
+  });
+  const changeEvidence = useMutation({
+    mutationFn: async (file: File | null) => {
+      const token = await currentAccessToken(ownerId);
+      return file ? uploadTaxEvidence(token, file) : removeTaxEvidence(token);
+    },
+    gcTime: 0,
+    onSuccess: (saved) => {
+      evidenceLink.reset();
+      setEvidenceFile(null);
+      if (evidenceInput.current) evidenceInput.current.value = "";
+      cacheSavedTaxData(saved);
+    },
+  });
   const mutation = useMutation({
     mutationFn: async (input: ProviderTaxDataInput) => saveTaxData(await currentAccessToken(ownerId), input),
     gcTime: 0,
   });
 
+  const busy = mutation.isPending || changeEvidence.isPending || evidenceLink.isPending;
+  const canAttach = data.boleta_enabled_declared && Boolean(data.status);
+  const evidenceHref = signedTaxEvidenceHref(evidenceLink.data?.url);
+  const evidenceError = changeEvidence.error ?? evidenceLink.error;
+
+  function cacheSavedTaxData(saved: ProviderTaxData) {
+    queryClient.setQueryData(taxQueryKey(ownerId), saved);
+    void queryClient.invalidateQueries({ queryKey: PROVIDER_PROFILE_QUERY_KEY, exact: true });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!declared || !boletaDeclared || !location.communeCode || mutation.isPending) return;
+    if (!declared || !boletaDeclared || !location.communeCode || busy) return;
     const { legal_name, ...fields } = draft;
     mutation.mutate({
       ...fields,
@@ -93,7 +127,7 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
       boleta_enabled_declared: true,
     }, {
       onSuccess: (saved) => {
-        queryClient.setQueryData(taxQueryKey(ownerId), saved);
+        cacheSavedTaxData(saved);
         setDraft({
           legal_name: saved.legal_name ?? "",
           activity_code: saved.activity_code ?? "",
@@ -101,7 +135,6 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
           tax_address: saved.tax_address ?? "",
           activity_start_date: saved.activity_start_date ?? "",
         });
-        void queryClient.invalidateQueries({ queryKey: PROVIDER_PROFILE_QUERY_KEY, exact: true });
       },
     });
   }
@@ -120,7 +153,7 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
 
   return (
     <form className="provider-profile-fields" onSubmit={submit}>
-      <fieldset className="provider-tax-fields" disabled={mutation.isPending} aria-label="Información tributaria">
+      <fieldset className="provider-tax-fields" disabled={busy} aria-label="Información tributaria">
         {isCompany ? input("legal_name", "Razón social", { maxLength: 160 }) : (
           <label className="marketplace-field">
             <span>Nombre completo</span>
@@ -163,9 +196,40 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
             Las boletas a tus clientes se emiten a tu nombre. Puedes usar el sistema gratuito del SII o un software autorizado.
           </p>
         </div>
+        <div className="provider-tax-declaration">
+          <label className="marketplace-field">
+            <span>Comprobante (opcional)</span>
+            <input
+              ref={evidenceInput}
+              type="file"
+              accept="application/pdf,image/jpeg,image/png,image/webp"
+              aria-describedby={evidenceHelpId}
+              disabled={!canAttach}
+              onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
+          <p id={evidenceHelpId}>Por ejemplo, una captura del sistema de boleta electrónica del SII.</p>
+          {!canAttach && <p>Guarda la declaración antes de adjuntar un comprobante.</p>}
+          <div className="provider-profile-actions">
+            <button className="button button-secondary" type="button" disabled={!evidenceFile || !canAttach}
+              onClick={() => evidenceFile && changeEvidence.mutate(evidenceFile)}>
+              {data.has_evidence ? "Reemplazar comprobante" : "Subir comprobante"}
+            </button>
+            {data.has_evidence && <>
+              <button className="button button-secondary" type="button" onClick={() => evidenceLink.mutate()}>
+                Ver comprobante
+              </button>
+              {evidenceHref && <a href={evidenceHref} target="_blank" rel="noopener noreferrer">Abrir comprobante</a>}
+              <button className="button button-secondary" type="button" onClick={() => changeEvidence.mutate(null)}>
+                Quitar
+              </button>
+            </>}
+          </div>
+          {evidenceError && <p className="marketplace-field-error" role="alert">{taxDataErrorMessage(evidenceError)}</p>}
+        </div>
       </fieldset>
       <div className="provider-profile-actions">
-        <button className="button button-primary" type="submit" disabled={mutation.isPending || !location.communeCode}>
+        <button className="button button-primary" type="submit" disabled={busy || !location.communeCode}>
           {mutation.isPending ? "Guardando…" : "Guardar datos tributarios"}
         </button>
       </div>

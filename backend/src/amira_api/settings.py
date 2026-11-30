@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     insurance_policies_bucket: str | None = None
     insurance_policy_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     insurance_policy_url_ttl_seconds: int = Field(default=300, gt=0)
+    # Boleta evidence uses a separate private bucket. No default: unset means fail closed (503).
+    tax_evidence_bucket: str | None = None
+    tax_evidence_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
+    tax_evidence_url_ttl_seconds: int = Field(default=300, gt=0)
     # Driver certificate verification through Verifik. The token is server-side only; without it (and without the
     # development simulator) the verification endpoints answer 503.
     verifik_api_token: SecretStr | None = None
