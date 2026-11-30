@@ -36,9 +36,10 @@ Objective: when a payout is released, the carrier (and the admin) can see a sett
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
 | T1 | S1, S2, S3, S5 backend | delegated (Sonnet subagent, user request) | done (RED 7 failed/1 passed, GREEN 8 passed) | see git log: feat(payouts) |
-| T2 | S4, S5 frontend | delegated (same subagent) | pending | |
+| T2 | S4, S5 frontend | delegated (same subagent) | done (RED unit import failure + 4 of 5 Playwright failed, GREEN all pass) | see git log: feat(provider) |
 
 ## Log
 - L1 (2026-11-29) User request: "si, agrégalo" (settlement statement for the carrier and admin, scheme A per the tax research the user pasted).
 - L2 (2026-11-29) Found existing admin `payout_receipt` with a breakdown recomputed from settings; S3 makes it read stored records. Risk: item 2 adjacent (money data exposure, owner-only), no migration.
 - L3 T1: RED `tests/test_payout_settlement.py` 7 failed, 1 passed (module/route missing). GREEN: 8 passed; admin+tax suites 64 passed; full `uv run pytest -q` 1381 passed, 1 failed (known `test_payment_composition_root_constructs_configured_adapter`, no .env). Existing admin receipt test unchanged and passing.
+- L4 T2: RED node unit (module missing) and Playwright 4 failed/1 passed (customer-hidden passes trivially). GREEN: spec file 67 passed; `node --test tests/unit/*.mjs` 256 pass, 0 fail; `npm run lint` clean; `npm run build` ok. Receipt dialog extracted as `ReceiptDialog` and reused (same print styles).

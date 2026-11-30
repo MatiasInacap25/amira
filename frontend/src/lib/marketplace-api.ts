@@ -174,6 +174,28 @@ export type ServiceDocument = {
   serviceId: string;
 };
 
+// Payout settlement (rendición) of a released payout. Informational, never a tax document. Owner-only.
+export type PayoutSettlement = {
+  serviceId: string;
+  currency: "CLP";
+  simulated: true;
+  carrierName: string;
+  carrierTaxId: string | null;
+  collected: { amount: number; boletaFolio: number | null; issuerName: string | null; issuerTaxId: string | null };
+  commission: { folio: number; net: number; iva: number; total: number; issuedAt: string } | null;
+  transferred: {
+    amount: number;
+    reference: string;
+    status: string;
+    date: string | null;
+    bank: string | null;
+    accountType: string | null;
+    accountNumberMasked: string;
+    holderRut: string | null;
+  };
+  reconciled: boolean;
+};
+
 export type ServiceDetail = ServiceListItem & {
   amountBreakdown?: ServiceAmountBreakdown | null;
   canCancel?: boolean;
@@ -452,6 +474,15 @@ export function requestCustomerServiceDocuments(accessToken: string, serviceId: 
 export function requestProviderServiceDocuments(accessToken: string, serviceId: string, signal?: AbortSignal) {
   return authenticatedApiFetch(
     `/api/provider/services/${encodeURIComponent(serviceId)}/documents`,
+    accessToken,
+    process.env.NEXT_PUBLIC_API_URL,
+    { headers: { Accept: "application/json" }, cache: "no-store", signal },
+  );
+}
+
+export function requestProviderServiceSettlement(accessToken: string, serviceId: string, signal?: AbortSignal) {
+  return authenticatedApiFetch(
+    `/api/provider/services/${encodeURIComponent(serviceId)}/settlement`,
     accessToken,
     process.env.NEXT_PUBLIC_API_URL,
     { headers: { Accept: "application/json" }, cache: "no-store", signal },

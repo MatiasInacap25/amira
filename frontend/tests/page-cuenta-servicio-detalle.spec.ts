@@ -824,6 +824,115 @@ test("documents modal opens as a simulated boleta receipt, prints from it and cl
   await expect(ver).toBeFocused();
 });
 
+// Payout settlement (rendición): owner-only block once the payout is released.
+const settlementBody = {
+  serviceId: "service-1",
+  currency: "CLP",
+  simulated: true,
+  carrierName: "Transportes Andes",
+  carrierTaxId: "76.123.456-7",
+  collected: { amount: 80000, boletaFolio: 1, issuerName: "Transportes Andes", issuerTaxId: "76.123.456-7" },
+  commission: { folio: 4, net: 6723, iva: 1277, total: 8000, issuedAt: "2026-10-21T10:00:00Z" },
+  transferred: {
+    amount: 72000,
+    reference: "sim_payout_abc123",
+    status: "released",
+    date: "2026-10-21T10:00:00Z",
+    bank: "Banco de Chile",
+    accountType: "corriente",
+    accountNumberMasked: "****6789",
+    holderRut: "76.123.456-7",
+  },
+  reconciled: true,
+};
+
+async function mockSettlement(page: Page, viewer: "customer" | "provider", respond: (route: Route) => Promise<void>) {
+  const requests: string[] = [];
+  await page.route(`**/api/${viewer}/services/service-1/settlement`, async (route) => {
+    requests.push(route.request().method());
+    await respond(route);
+  });
+  return requests;
+}
+
+test("owner sees the settlement block once the payout is released and can open the printable statement", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: providerShareableDetail({ status: "completed", canManage: true }) }));
+  await mockDocuments(page, "provider", [boletaDocument, facturaDocument]);
+  await mockSettlement(page, "provider", async (route) => route.fulfill({ json: settlementBody }));
+  await signInTo(page, "company_owner");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  const block = page.getByRole("region", { name: "Rendición del pago" });
+  await expect(block.getByText("$80.000", { exact: true })).toBeVisible();
+  await expect(block.getByText("Total cobrado por tu cuenta", { exact: true })).toBeVisible();
+  await expect(block.getByText("Factura N° 4 · neto $6.723 + IVA $1.277", { exact: true })).toBeVisible();
+  await expect(block.getByText("$8.000", { exact: true })).toBeVisible();
+  await expect(block.getByText("$72.000", { exact: true })).toBeVisible();
+  await expect(block.getByText("Banco de Chile · Cuenta corriente · ****6789", { exact: true })).toBeVisible();
+  await expect(block.getByText("sim_payout_abc123", { exact: true })).toBeVisible();
+  await expect(block.getByText("Comprobante informativo, no es un documento tributario. Pagos simulados.", { exact: true })).toBeVisible();
+
+  await block.getByRole("button", { name: "Ver comprobante", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Rendición del pago" });
+  await expect(modal.getByText("$72.000", { exact: true })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Imprimir" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Rendición del pago" })).toHaveCount(0);
+});
+
+test("settlement block warns when the stored amounts do not reconcile", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: providerShareableDetail({ status: "completed", canManage: true }) }));
+  await mockDocuments(page, "provider", []);
+  await mockSettlement(page, "provider", async (route) => route.fulfill({ json: { ...settlementBody, reconciled: false } }));
+  await signInTo(page, "company_owner");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  const block = page.getByRole("region", { name: "Rendición del pago" });
+  await expect(block.getByText("Los montos registrados no cuadran. Contacta a soporte.", { exact: true })).toBeVisible();
+});
+
+test("settlement block is hidden before the payout is released", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: providerShareableDetail({ status: "completed", canManage: true }) }));
+  await mockDocuments(page, "provider", []);
+  const requests = await mockSettlement(page, "provider", async (route) =>
+    route.fulfill({ status: 404, json: { detail: "Aún no se libera el pago de este servicio." } }),
+  );
+  await signInTo(page, "company_owner");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Mudanzas" })).toBeVisible();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByRole("region", { name: "Rendición del pago" })).toHaveCount(0);
+  await expect(page.getByText("Aún no se libera el pago de este servicio.")).toHaveCount(0);
+});
+
+test("employed driver never requests or sees the settlement", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: providerShareableDetail({ status: "completed", canManage: false }) }));
+  await mockDocuments(page, "provider", []);
+  const requests = await mockSettlement(page, "provider", async (route) => route.fulfill({ json: settlementBody }));
+  await signInTo(page, "independent_driver");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Mudanzas" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Rendición del pago" })).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+});
+
+test("customer never sees the settlement", async ({ page }) => {
+  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail() }));
+  await mockDocuments(page, "customer", [boletaDocument]);
+  await signInTo(page, "client");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Mudanzas" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Rendición del pago" })).toHaveCount(0);
+});
+
 // Shared trip publishing: provider side of the contracted service.
 const publishButtonName = "Publicar como viaje compartido";
 
