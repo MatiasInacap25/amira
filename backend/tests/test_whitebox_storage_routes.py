@@ -59,7 +59,7 @@ def test_vehicle_upload_error_paths_cleanup_and_transaction_state(monkeypatch, f
     error = RuntimeError if failure == "unexpected" else HTTPException
     with pytest.raises(error) as caught:
         vehicles.create_vehicle(identity(), session, lambda: storage, config, " AB12 ", " Brand ", " Model ",
-                                UploadFile(BytesIO(JPEG)), year=None, maximum_weight=None)
+                                UploadFile(BytesIO(JPEG)), year=None, maximum_weight="100", maximum_volume="4")
     if failure != "unexpected":
         assert caught.value.status_code == {"size": 413, "duplicate": 409, "integrity": 409, "cleanup": 409}[failure]
     if failure in {"size", "duplicate"}:
@@ -137,7 +137,7 @@ def test_vehicle_blank_fields_are_rejected_before_storage(monkeypatch):
     monkeypatch.setattr(vehicles, "_owned_provider", lambda session, user: (uuid4(), uuid4()))
     session, resolve = Mock(), Mock()
     with pytest.raises(HTTPException) as caught:
-        vehicles.create_vehicle(identity(), session, resolve, Settings(), " ", "Brand", "Model", UploadFile(BytesIO(JPEG)))
+        vehicles.create_vehicle(identity(), session, resolve, Settings(), " ", "Brand", "Model", UploadFile(BytesIO(JPEG)), maximum_weight="100", maximum_volume="4")
     assert caught.value.status_code == 422
     resolve.assert_not_called()
     session.commit.assert_not_called()

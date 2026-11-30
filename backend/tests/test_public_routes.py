@@ -169,6 +169,7 @@ def test_shared_routes_returns_ordered_public_stops_without_vehicle_or_driver() 
                         "origin_commune_code": "13101",
                         "destination_commune_code": "05101",
                         "departure_at": departure,
+                        "total_weight": 100, "total_volume": 4, "remaining_weight": 75, "remaining_volume": 3,
                     }
                 ]
             ),
@@ -199,6 +200,7 @@ def test_shared_routes_returns_ordered_public_stops_without_vehicle_or_driver() 
         "originCommuneCode": "13101",
         "destinationCommuneCode": "05101",
         "departureAt": "2026-10-05T12:00:00Z",
+        "totalWeight": 100, "totalVolume": 4, "remainingWeight": 75, "remainingVolume": 3,
         "stops": [
             {
                 "stopNumber": 1,

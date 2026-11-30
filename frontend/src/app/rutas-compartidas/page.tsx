@@ -14,6 +14,11 @@ import "@/styles/lp-tokens.css";
 import "@/styles/lp-app.css";
 
 const initialFilters: SharedRouteFilters = { originCommuneCode: "", destinationCommuneCode: "", departureFrom: "", departureTo: "", offset: 0 };
+const formatCapacity = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
+
+function capacityLabel(weight: number, volume: number) {
+  return `${formatCapacity.format(weight)} kg y ${formatCapacity.format(volume)} m³`;
+}
 const emptyLocation: RegionCommuneValue = { regionCode: "", communeCode: "" };
 
 function formatDeparture(value: string | null | undefined) {
@@ -155,6 +160,12 @@ export default function SharedRoutesPage() {
                     <h3 id={`route-${route.tripId}`}>{route.origin} a {route.destination}</h3>
                     <p className="route-provider">Transportista: <strong><Link className="route-provider-link" href={`/prestadores/${encodeURIComponent(route.profileId)}`}>{route.providerName}</Link></strong></p>
                     <p className="route-departure"><CalendarDays aria-hidden="true" size={15} />Salida: {formatDeparture(route.departureAt)}</p>
+                    {route.remainingWeight != null && route.remainingVolume != null
+                      ? <p>Disponible: {capacityLabel(route.remainingWeight, route.remainingVolume)}</p>
+                      : <p>Capacidad disponible sin informar.</p>}
+                    {route.totalWeight != null && route.totalVolume != null && (
+                      <p>Capacidad total: {capacityLabel(route.totalWeight, route.totalVolume)}</p>
+                    )}
                     <p className="route-confirmation-note">No es una reserva: el transportista debe confirmar espacio, carga compatible y condiciones del viaje.</p>
                     <button className="button button-secondary route-join-button" disabled={joiningTripId === route.tripId} onClick={() => void startJoin(route)} type="button">
                       {joiningTripId === route.tripId ? "Abriendo…" : "Sumarme a este viaje"}
@@ -182,7 +193,17 @@ export default function SharedRoutesPage() {
             onClose={() => setJoinTarget(null)}
             open
             profile={joinTarget.profile}
-            requestedTrip={{ tripId: joinTarget.route.tripId, origin: joinTarget.route.origin, destination: joinTarget.route.destination }}
+            requestedTrip={{
+              tripId: joinTarget.route.tripId,
+              origin: joinTarget.route.origin,
+              destination: joinTarget.route.destination,
+              totalCapacity: joinTarget.route.totalWeight != null && joinTarget.route.totalVolume != null
+                ? capacityLabel(joinTarget.route.totalWeight, joinTarget.route.totalVolume)
+                : undefined,
+              remainingCapacity: joinTarget.route.remainingWeight != null && joinTarget.route.remainingVolume != null
+                ? capacityLabel(joinTarget.route.remainingWeight, joinTarget.route.remainingVolume)
+                : undefined,
+            }}
             selectedServiceId=""
           />
         )}

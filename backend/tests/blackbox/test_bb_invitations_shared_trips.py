@@ -149,3 +149,39 @@ def test_duplicate_publication_does_not_duplicate_trip(api, headers, shared_trip
     response = api.post(f"/api/provider/services/{shared_trip['service']}/shared-trip", headers=headers('owner'), json={'vehicleId': seed['vehicle'], 'driverId': seed['driver']['driver']})
     assert response.status_code == 409
     assert db.execute('SELECT count(*) FROM "Viaje"').fetchone()[0] == before
+
+
+def test_simultaneous_paid_joins_only_reserve_the_last_space_once(api, headers, shared_trip, request_body, quote_body, db):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    checkouts = []
+    for actor in ("customer", "other"):
+        requested = api.post("/api/service-requests", headers=headers(actor), json=request_body | {
+            "requestedTripId": shared_trip["trip"], "estimatedWeight": 90, "estimatedVolume": 3,
+        })
+        assert requested.status_code == 201, requested.text
+        accepted = api.post(f"/api/provider/requests/{requested.json()['requestId']}/accept", headers=headers("owner"))
+        assert accepted.status_code == 200, accepted.text
+        quote = api.post(f"/api/chats/{accepted.json()['chatId']}/quotations", headers=headers("owner"), json=quote_body)
+        assert quote.status_code == 201, quote.text
+        checkout = api.post(f"/api/quotations/{quote.json()['quotationId']}/payments", headers=headers(actor))
+        assert checkout.status_code == 201, checkout.text
+        checkouts.append((actor, checkout.json()))
+
+    ready = Barrier(2)
+
+    def approve(attempt):
+        actor, payment = attempt
+        token = parse_qs(urlparse(payment["checkoutUrl"]).query)["token"][0]
+        ready.wait(timeout=5)
+        return api.post(f"/api/payments/simulated/{payment['paymentId']}/complete", headers=headers(actor),
+                        json={"token": token, "approve": True})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(approve, checkouts))
+    assert [response.status_code for response in responses] == [200, 200]
+    assert sorted(response.json()["status"] for response in responses) == ["approved", "refunded"]
+    assert db.execute('SELECT count(*), sum("Peso_Reservado"), sum("Volumen_Reservado") FROM "Servicio" WHERE "ID_Viaje"=%s',
+                      (shared_trip["trip"],)).fetchone() == (2, 100, 4)
+    assert db.execute('SELECT count(*) FROM "Reembolso"').fetchone()[0] == 1

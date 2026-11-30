@@ -12,6 +12,7 @@ export type ProviderVehicle = {
   model: string;
   year: number | null;
   maximumWeight: number | null;
+  maximumVolume: number | null;
   url: string;
   expiresAt: string;
 };
@@ -22,6 +23,7 @@ export type VehicleFormValues = {
   model: string;
   year: string;
   maximumWeight: string;
+  maximumVolume: string;
   photo: File | null;
 };
 
@@ -33,6 +35,7 @@ export const emptyVehicleForm: VehicleFormValues = {
   model: "",
   year: "",
   maximumWeight: "",
+  maximumVolume: "",
   photo: null,
 };
 
@@ -43,6 +46,7 @@ export function validateVehicleForm(values: VehicleFormValues): VehicleFormError
   const model = values.model.trim();
   const year = values.year.trim();
   const weight = values.maximumWeight.trim();
+  const volume = values.maximumVolume.trim();
 
   if (!plate) errors.plate = "Ingresa la patente.";
   else if (plate.length > 16) errors.plate = "La patente no puede tener más de 16 caracteres.";
@@ -60,10 +64,13 @@ export function validateVehicleForm(values: VehicleFormValues): VehicleFormError
     }
   }
 
-  if (weight) {
-    if (!/^\d+(\.\d{1,2})?$/.test(weight)) errors.maximumWeight = "El peso máximo debe ser un número con hasta dos decimales.";
-    else if (Number(weight) <= 0) errors.maximumWeight = "El peso máximo debe ser mayor que 0 kg.";
-  }
+  if (!weight) errors.maximumWeight = "Ingresa el peso máximo (kg).";
+  else if (!/^\d{1,10}(\.\d{1,2})?$/.test(weight)) errors.maximumWeight = "El peso máximo debe ser un número con hasta dos decimales.";
+  else if (Number(weight) <= 0) errors.maximumWeight = "El peso máximo debe ser mayor que 0 kg.";
+
+  if (!volume) errors.maximumVolume = "Ingresa el volumen máximo (m³).";
+  else if (!/^\d{1,9}(\.\d{1,3})?$/.test(volume)) errors.maximumVolume = "El volumen máximo debe ser un número con hasta tres decimales.";
+  else if (Number(volume) <= 0) errors.maximumVolume = "El volumen máximo debe ser mayor que 0 m³.";
 
   if (!values.photo) errors.photo = "Sube una foto del vehículo.";
   else if (!VEHICLE_PHOTO_TYPES.includes(values.photo.type)) errors.photo = "La foto debe ser JPEG, PNG o WebP.";
@@ -79,7 +86,8 @@ export function buildVehicleFormData(values: VehicleFormValues & { photo: File }
   data.append("brand", values.brand.trim());
   data.append("model", values.model.trim());
   if (values.year.trim()) data.append("year", values.year.trim());
-  if (values.maximumWeight.trim()) data.append("maximum_weight", values.maximumWeight.trim());
+  data.append("maximum_weight", values.maximumWeight.trim());
+  data.append("maximum_volume", values.maximumVolume.trim());
   data.append("photo", values.photo, values.photo.name);
   return data;
 }

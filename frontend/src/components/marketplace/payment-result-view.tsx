@@ -74,6 +74,16 @@ export function PaymentResultView({ paymentId, status }: Props) {
   const result = paymentResultState({ quotationStatus: data.quotationStatus, status: data.status });
   const chatLink = <Link className="button button-primary" href={chatHref(data.chatId)}>Volver a la conversación</Link>;
 
+  if (result === "refunded") {
+    return (
+      <article className="marketplace-state marketplace-empty chat-result" role="status">
+        <h1>Pago reembolsado</h1>
+        <p>La carga ya no cabía en el viaje compartido. Se devolvió el pago y el servicio no quedó confirmado.</p>
+        <div className="chat-result-actions">{chatLink}</div>
+      </article>
+    );
+  }
+
   if (result === "review") {
     return (
       <article className="marketplace-state marketplace-empty chat-result chat-result-pending" role="status">

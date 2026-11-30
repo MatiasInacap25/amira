@@ -16,6 +16,7 @@ function sharedRoute(overrides: Record<string, unknown> = {}) {
     destinationCommuneCode: "08101",
     departureAt: "2026-10-12T09:00:00-03:00",
     stops: null,
+    totalWeight: 100, totalVolume: 4, remainingWeight: 75, remainingVolume: 3,
     ...overrides,
   };
 }
@@ -323,9 +324,14 @@ test("each route offers Sumarme a este viaje, which opens the quote dialog label
   await mockJoinProfile(page);
 
   await page.goto("/rutas-compartidas");
+  await expect(page.getByRole("article").getByText("Disponible: 75 kg y 3 m³")).toBeVisible();
   await page.getByRole("button", { name: "Sumarme a este viaje" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Cuéntanos qué necesitas" });
+  await expect(dialog.getByText("Disponible: 75 kg y 3 m³")).toBeVisible();
+  await expect(dialog.getByText("Capacidad total: 100 kg y 4 m³")).toBeVisible();
+  await expect(dialog.locator("#quote-weight")).toHaveAttribute("required", "");
+  await expect(dialog.locator("#quote-volume")).toHaveAttribute("required", "");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Comuna de recogida")).toBeVisible();
   await expect(dialog.getByLabel("Dirección de recogida", { exact: true })).toBeVisible();
@@ -352,6 +358,8 @@ test("signed-out visitor who tries to join is asked to sign in before the reques
   await dialog.getByLabel("Comuna de entrega").selectOption("05101");
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
+  await dialog.locator("#quote-weight").fill("10");
+  await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
   await expect(dialog.getByRole("alert")).toContainText("Inicia sesión con un correo confirmado");
@@ -378,6 +386,8 @@ test("joining sends requestedTripId with the customer's pickup and delivery", as
   await dialog.getByLabel("Comuna de entrega").selectOption("05101");
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
+  await dialog.locator("#quote-weight").fill("10");
+  await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
   await expect(dialog.getByRole("heading", { name: "Solicitud enviada" })).toBeVisible();
@@ -412,9 +422,35 @@ test("joining hides the sharing question and sends acceptsSharing true", async (
   await dialog.getByLabel("Comuna de entrega").selectOption("05101");
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
+  await dialog.locator("#quote-weight").fill("10");
+  await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
   await expect(dialog.getByRole("heading", { name: "Solicitud enviada" })).toBeVisible();
   expect(bodies).toHaveLength(1);
   expect(bodies[0]).toMatchObject({ requestedTripId: "trip-join-4", acceptsSharing: true });
+});
+
+
+test("shows the latest available capacity when the join is rejected", async ({ page }) => {
+  const detail = "La carga no cabe en el viaje compartido. Quedan 25 kg y 1 m³.";
+  await mockSharedRoutes(page, () => routesPage([sharedRoute()], 1));
+  await mockJoinProfile(page);
+  await page.route("**/api/service-requests", (route) => route.fulfill({ status: 409, json: { detail } }));
+  await signInAsJoinCustomer(page);
+
+  await page.getByRole("button", { name: "Sumarme a este viaje" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cuéntanos qué necesitas" });
+  await dialog.getByLabel("Servicio").selectOption("service-type-5");
+  await dialog.getByLabel("Región de recogida").selectOption("13");
+  await dialog.getByLabel("Comuna de recogida").selectOption("13114");
+  await dialog.getByLabel("Región de entrega").selectOption("05");
+  await dialog.getByLabel("Comuna de entrega").selectOption("05101");
+  await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
+  await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
+  await dialog.locator("#quote-weight").fill("10");
+  await dialog.locator("#quote-volume").fill("1");
+  await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
+
+  await expect(dialog.getByRole("alert")).toHaveText(detail);
 });

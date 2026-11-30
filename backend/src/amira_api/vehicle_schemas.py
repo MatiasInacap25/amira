@@ -15,6 +15,7 @@ class VehicleItem(PublicResponse):
     model: str
     year: int | None
     maximum_weight: float | None
+    maximum_volume: float | None
     url: str
     expires_at: datetime
 

@@ -467,7 +467,7 @@ def test_quote_request_without_sharing_field_stores_an_exclusive_request():
 def test_quote_request_accepting_sharing_stores_a_shareable_request():
     session = _quote_session()
 
-    response = run_request("POST", "/api/service-requests", session, json_body=LEGACY_QUOTE_BODY | {"acceptsSharing": True})
+    response = run_request("POST", "/api/service-requests", session, json_body=LEGACY_QUOTE_BODY | {"acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1})
 
     assert response.status_code == 201
     assert len(session.added) == 1

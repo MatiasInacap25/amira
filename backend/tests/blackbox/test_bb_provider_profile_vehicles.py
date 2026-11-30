@@ -51,7 +51,7 @@ def test_profile_invalid_save_has_no_write(api, headers, change):
 def test_vehicle_numeric_boundaries(api, headers, photo, db, field, value, status):
     """README.md#provider-vehicles-private-supabase-storage-bucket: year 1886..2200, weight above zero."""
     before = db.execute('SELECT count(*) FROM "Vehiculo"').fetchone()[0]
-    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': 'NEW123', 'brand': 'Test', 'model': 'Truck', field: str(value)}, files={'photo': ('truck.png', photo, 'image/png')})
+    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': 'NEW123', 'brand': 'Test', 'model': 'Truck', 'maximum_weight': '100', 'maximum_volume': '4', field: str(value)}, files={'photo': ('truck.png', photo, 'image/png')})
     assert response.status_code == status, response.text
     assert db.execute('SELECT count(*) FROM "Vehiculo"').fetchone()[0] == before + (status == 201)
 
@@ -59,13 +59,13 @@ def test_vehicle_numeric_boundaries(api, headers, photo, db, field, value, statu
 @pytest.mark.parametrize('size,prefix,status', [(4, b'text', 415), (5 * 1024 * 1024, b'\x89PNG\r\n\x1a\n', 201), (5 * 1024 * 1024 + 1, b'\x89PNG\r\n\x1a\n', 413)])
 def test_vehicle_file_boundaries(api, headers, size, prefix, status):
     """README.md#provider-vehicles-private-supabase-storage-bucket: byte-detected photo, chat 5 MiB size cap."""
-    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': 'NEW123', 'brand': 'Test', 'model': 'Truck'}, files={'photo': ('trick.txt', prefix + b'\0' * max(0, size - len(prefix)), 'text/plain')})
+    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': 'NEW123', 'brand': 'Test', 'model': 'Truck', 'maximum_weight': '100', 'maximum_volume': '4'}, files={'photo': ('trick.txt', prefix + b'\0' * max(0, size - len(prefix)), 'text/plain')})
     assert response.status_code == status, response.text
 
 
 def test_vehicle_duplicate_and_idor_delete(api, headers, seed, photo, db):
     """README.md#provider-vehicles-private-supabase-storage-bucket: normalized plate unique, foreign vehicle same 404."""
-    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': ' bb1234 ', 'brand': 'Test', 'model': 'Truck'}, files={'photo': ('truck.png', photo, 'image/png')})
+    response = api.post('/api/provider/vehicles', headers=headers('owner'), data={'plate': ' bb1234 ', 'brand': 'Test', 'model': 'Truck', 'maximum_weight': '100', 'maximum_volume': '4'}, files={'photo': ('truck.png', photo, 'image/png')})
     assert response.status_code == 409, response.text
     path = f"/api/provider/vehicles/{seed['vehicle']}"
     foreign = api.delete(path, headers=headers('outsider'))

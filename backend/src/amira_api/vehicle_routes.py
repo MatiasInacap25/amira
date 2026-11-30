@@ -11,6 +11,8 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter, ValidationError, Field
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -82,6 +84,41 @@ def _plate_taken(session: Session, plate: str) -> bool:
     ).scalar_one_or_none() is not None
 
 
+_WEIGHT = TypeAdapter(Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)])
+_VOLUME = TypeAdapter(Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)])
+
+
+def _vehicle_capacity(weight: str | None, volume: str | None) -> tuple[Decimal, Decimal]:
+    try:
+        parsed_weight = _WEIGHT.validate_python(weight)
+    except ValidationError:
+        raise HTTPException(422, "El peso máximo (kg) debe ser mayor que cero y tener hasta dos decimales.") from None
+    try:
+        parsed_volume = _VOLUME.validate_python(volume)
+    except ValidationError:
+        raise HTTPException(422, "El volumen máximo (m³) debe ser mayor que cero y tener hasta tres decimales.") from None
+    return parsed_weight, parsed_volume
+
+
+@router.patch("/{vehicle_id}/capacity", status_code=204, response_class=Response)
+def complete_vehicle_capacity(
+    vehicle_id: UUID,
+    current_user: CurrentUser,
+    session: Database,
+    maximum_weight: Annotated[str | None, Form()] = None,
+    maximum_volume: Annotated[str | None, Form()] = None,
+) -> Response:
+    _, profile_id = _owned_provider(session, current_user)
+    vehicle = session.scalar(
+        select(Vehiculo).where(Vehiculo.id == vehicle_id, Vehiculo.profile_id == profile_id).with_for_update()
+    )
+    if vehicle is None:
+        raise HTTPException(404, NOT_FOUND_MESSAGE)
+    vehicle.maximum_weight, vehicle.maximum_volume = _vehicle_capacity(maximum_weight, maximum_volume)
+    session.commit()
+    return Response(status_code=204)
+
+
 @router.post("", response_model=VehicleCreated, status_code=201)
 def create_vehicle(
     current_user: CurrentUser,
@@ -93,9 +130,11 @@ def create_vehicle(
     model: Annotated[str, Form(max_length=100)],
     photo: Annotated[UploadFile, File()],
     year: Annotated[int | None, Form(ge=1886, le=2200)] = None,
-    maximum_weight: Annotated[Decimal | None, Form(gt=0)] = None,
+    maximum_weight: Annotated[str | None, Form()] = None,
+    maximum_volume: Annotated[str | None, Form()] = None,
 ) -> VehicleCreated:
     _, profile_id = _owned_provider(session, current_user)
+    weight, volume = _vehicle_capacity(maximum_weight, maximum_volume)
     plate = plate.strip()
     brand = brand.strip()
     model = model.strip()
@@ -131,7 +170,8 @@ def create_vehicle(
             brand=brand,
             model=model,
             year=year,
-            maximum_weight=maximum_weight,
+            maximum_weight=weight,
+            maximum_volume=volume,
             image_storage_key=key,
         ))
         session.commit()
@@ -176,6 +216,7 @@ def list_vehicles(
             model=row.model,
             year=row.year,
             maximum_weight=float(row.maximum_weight) if row.maximum_weight is not None else None,
+            maximum_volume=float(row.maximum_volume) if row.maximum_volume is not None else None,
             url=url,
             expires_at=expires_at,
         ))
