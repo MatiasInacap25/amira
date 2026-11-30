@@ -36,7 +36,7 @@ def test_tracked_migrations_form_one_resolvable_history_without_untracked_revisi
         config.set_main_option("script_location", temp_dir)
         scripts = ScriptDirectory.from_config(config)
 
-        assert scripts.get_heads() == ["20261130_0001"]
+        assert scripts.get_heads() == ["20261130_0002"]
         history = list(scripts.walk_revisions())
         tracked_revision_names = [revision_from_filename(Path(path).name) for path in tracked]
         tracked_revisions = set(tracked_revision_names)

@@ -59,6 +59,8 @@ from amira_api.service_views import (
     signed_delivery_photo,
 )
 from amira_api.settings import Settings, get_settings
+from amira_api.payment_routes import refund_provider_resolver
+from amira_api.refund_service import ensure_no_unresolved_refund
 from amira_api.service_cancellation import cancel_service
 from amira_api.payout_settlement import settlement_for_service
 from amira_api.payout_settlement_schemas import PayoutSettlementView
@@ -387,6 +389,7 @@ def start_provider_service(
     service = _lock_visible_service(session, viewer, service_id)
     if service.status != "confirmed":
         raise HTTPException(status_code=409, detail="Only confirmed services can be started.")
+    ensure_no_unresolved_refund(session, service_id)
     has_assignment = session.execute(
         select(exists().where(ServicioAsignacion.service_id == service_id))
     ).scalar_one()
@@ -585,11 +588,11 @@ def get_provider_delivery_photo(
 
 
 @router.post("/services/{service_id}/cancel", response_model=ServiceDetail)
-def cancel_provider_service(service_id: UUID, current_user: CurrentUser, session: Database) -> ServiceDetail:
+def cancel_provider_service(service_id: UUID, current_user: CurrentUser, session: Database, settings: AppSettings) -> ServiceDetail:
     viewer = _provider_viewer(session, current_user)
     _lock_visible_service(session, viewer, service_id)
     if not viewer.is_owner:
         raise HTTPException(status_code=403, detail="Only the profile owner can manage this service.")
-    cancel_service(session, service_id, "provider")
+    cancel_service(session, service_id, "provider", resolve_provider=refund_provider_resolver(settings))
     session.commit()
     return _visible_detail(session, viewer, service_id)

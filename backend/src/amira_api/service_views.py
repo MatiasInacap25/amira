@@ -132,6 +132,7 @@ def service_rows(*conditions) -> Select:
             Servicio.starts_at.label("started_at"),
             Servicio.cancelled_at.label("cancelled_at"),
             Servicio.cancelled_by.label("cancelled_by"),
+            Servicio.cancellation_simulated.label("cancellation_simulated"),
             Servicio.cancellation_refunded_amount.label("cancellation_refunded_amount"),
             Servicio.cancellation_retained_amount.label("cancellation_retained_amount"),
             Servicio.completed_at.label("completed_at"),
@@ -278,6 +279,7 @@ def shape_detail(
         cancellation=ServiceCancellation(
             cancelled_at=row["cancelled_at"],
             cancelled_by=row["cancelled_by"],
+            simulated=row.get("cancellation_simulated") is not False,
             refunded_amount=row["cancellation_refunded_amount"],
             retained_amount=row["cancellation_retained_amount"],
         ) if row["cancelled_at"] is not None else None,

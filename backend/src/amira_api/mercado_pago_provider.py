@@ -11,6 +11,8 @@ from uuid import UUID
 
 import httpx
 
+from amira_api.payment_provider import RefundError, RefundResult
+
 logger = logging.getLogger(__name__)
 
 # Checkout Pro returns a country-specific sandbox host (for example sandbox.mercadopago.cl for Chile).
@@ -70,6 +72,64 @@ class MercadoPagoProvider:
             if not isinstance(exc, httpx.HTTPStatusError):
                 logger.warning("Mercado Pago %s %s failed: %s", method, path, type(exc).__name__)
             raise MercadoPagoError("Mercado Pago is unavailable.") from exc
+
+    def refund(self, captured_payment_id: str, amount: Decimal, *, idempotency_key: str,
+               full: bool = False) -> RefundResult:
+        if (not re.fullmatch(r"[0-9]+", captured_payment_id) or not idempotency_key
+                or not amount.is_finite() or amount <= 0 or amount != amount.to_integral_value()):
+            raise RefundError("rejected")
+        # https://www.mercadopago.cl/developers/en/reference/online-payments/checkout-pro-preferences/create-refund/post
+        try:
+            data = self._request(
+                "POST", f"/v1/payments/{captured_payment_id}/refunds",
+                json={} if full else {"amount": int(amount)},
+                headers={"X-Idempotency-Key": idempotency_key},
+            )
+        except MercadoPagoError as error:
+            cause = error.__cause__
+            if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code in {400, 401, 403, 404, 422}:
+                try:
+                    body = cause.response.json()
+                except ValueError:
+                    body = {}
+                issues = body.get("cause", []) if isinstance(body, dict) else []
+                if isinstance(issues, list) and any(
+                    isinstance(issue, dict) and str(issue.get("code")) == "4296" for issue in issues
+                ):
+                    raise RefundError("already_refunded") from error
+                raise RefundError("rejected") from error
+            raise RefundError("unavailable") from error
+
+        return self._refund_result(data, captured_payment_id, amount)
+
+    def lookup_refund(self, captured_payment_id: str, refund_id: str, amount: Decimal) -> RefundResult:
+        # https://www.mercadopago.cl/developers/en/reference/online-payments/checkout-api-payments/get-refund/get
+        if not all(re.fullmatch(r"[0-9]+", value) for value in (captured_payment_id, refund_id)):
+            raise RefundError("unavailable")
+        try:
+            data = self._request("GET", f"/v1/payments/{captured_payment_id}/refunds/{refund_id}")
+        except MercadoPagoError as error:
+            raise RefundError("unavailable") from error
+        if str(data.get("id")) != refund_id:
+            raise RefundError("unavailable")
+        return self._refund_result(data, captured_payment_id, amount)
+
+    @staticmethod
+    def _refund_result(data: dict, captured_payment_id: str, amount: Decimal) -> RefundResult:
+        refund_id = str(data.get("id"))
+        status = data.get("status")
+        try:
+            matching_amount = Decimal(str(data.get("amount"))) == amount
+        except InvalidOperation:
+            matching_amount = False
+        if (not re.fullmatch(r"[0-9]+", refund_id) or str(data.get("payment_id")) != captured_payment_id
+                or not matching_amount):
+            raise RefundError("unavailable")
+        if status in ("approved", "pending"):
+            return RefundResult(refund_id, status)
+        if status in ("rejected", "cancelled"):
+            raise RefundError("rejected")
+        raise RefundError("unavailable")
 
     @staticmethod
     def _sandbox_url(data):
