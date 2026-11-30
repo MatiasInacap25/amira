@@ -100,6 +100,22 @@ class MercadoPagoProvider:
                 raise RefundError("rejected") from error
             raise RefundError("unavailable") from error
 
+        return self._refund_result(data, captured_payment_id, amount)
+
+    def lookup_refund(self, captured_payment_id: str, refund_id: str, amount: Decimal) -> RefundResult:
+        # https://www.mercadopago.cl/developers/en/reference/online-payments/checkout-api-payments/get-refund/get
+        if not all(re.fullmatch(r"[0-9]+", value) for value in (captured_payment_id, refund_id)):
+            raise RefundError("unavailable")
+        try:
+            data = self._request("GET", f"/v1/payments/{captured_payment_id}/refunds/{refund_id}")
+        except MercadoPagoError as error:
+            raise RefundError("unavailable") from error
+        if str(data.get("id")) != refund_id:
+            raise RefundError("unavailable")
+        return self._refund_result(data, captured_payment_id, amount)
+
+    @staticmethod
+    def _refund_result(data: dict, captured_payment_id: str, amount: Decimal) -> RefundResult:
         refund_id = str(data.get("id"))
         status = data.get("status")
         try:

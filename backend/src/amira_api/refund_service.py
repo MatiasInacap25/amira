@@ -30,7 +30,8 @@ def ensure_no_unresolved_refund(session: Session, service_id: UUID) -> None:
 def captured_id_for_refund(session: Session, payment: Pago) -> str:
     if payment.provider == SIMULATED_PROVIDER_NAME:
         return payment.provider_payment_id
-    saved = session.scalar(select(Reembolso.captured_payment_id).where(Reembolso.payment_id == payment.id))
+    saved = session.scalar(select(Reembolso.captured_payment_id).where(
+        Reembolso.payment_id == payment.id, Reembolso.status != "rejected"))
     if saved:
         return saved
     captures = session.scalars(select(PaymentProviderTransaction.provider_transaction_id).where(
@@ -60,7 +61,8 @@ def execute_refund(
         session.execute(select(Pago.id).where(Pago.id == payment_id).with_for_update()).scalar_one()
 
     def read_intent() -> Reembolso | None:
-        rows = session.scalars(select(Reembolso).where(Reembolso.payment_id == payment_id).limit(2)
+        rows = session.scalars(select(Reembolso).where(Reembolso.payment_id == payment_id,
+                                              Reembolso.status != "rejected").limit(2)
                                .with_for_update().execution_options(populate_existing=True)).all()
         if len(rows) > 1:
             raise HTTPException(409, "Este pago ya tiene más de un reembolso registrado.")
@@ -69,7 +71,7 @@ def execute_refund(
     lock_payment()
     intent = read_intent()
     if intent is not None and (
-        (intent.provider, intent.idempotency_key, intent.amount) != (provider.name, key, amount)
+        (intent.provider, intent.idempotency_key.split(":attempt:")[0], intent.amount) != (provider.name, key, amount)
         or intent.captured_payment_id not in (None, captured_payment_id)
     ):
         raise HTTPException(409, "Este pago ya tiene otro reembolso registrado.")
@@ -77,6 +79,10 @@ def execute_refund(
         return intent
     if intent is None:
         refund_id = uuid4()
+        if not simulated and session.scalar(select(Reembolso.id).where(
+            Reembolso.payment_id == payment_id, Reembolso.status == "rejected",
+        ).limit(1)) is not None:
+            key = f"{key}:attempt:{refund_id}"
         intent = Reembolso(id=refund_id, payment_id=payment_id, provider=provider.name,
                            provider_refund_id=f"pending:{refund_id}", idempotency_key=key,
                            captured_payment_id=captured_payment_id, claim_id=claim_id,
@@ -88,22 +94,32 @@ def execute_refund(
             if service_id is not None:
                 session.execute(select(Servicio.id).where(Servicio.id == service_id).with_for_update()).scalar_one()
             lock_payment()
-            intent = read_intent()
+            intent = session.get(Reembolso, refund_id, populate_existing=True)
             if intent.status == "approved":
                 return intent
-    provider_key = key if simulated else str(uuid5(NAMESPACE_URL, f"amira:refund:{key}"))
+            if intent.status == "rejected":
+                raise HTTPException(409, "El proveedor rechazó el reembolso.")
+    provider_key = key if simulated else str(uuid5(NAMESPACE_URL, f"amira:refund:{intent.idempotency_key}"))
+    lookup = not simulated and intent.provider_refund_id.isascii() and intent.provider_refund_id.isdigit()
     try:
-        # An explicit amount also prevents reclaiming more than the recorded intent.
-        result = provider.refund(captured_payment_id, amount, idempotency_key=provider_key)
+        result = (provider.lookup_refund(captured_payment_id, intent.provider_refund_id, amount) if lookup
+                  else provider.refund(captured_payment_id, amount, idempotency_key=provider_key))
     except RefundError as error:
-        intent.status = "failed"
-        intent.failure_reason = error.kind
-        session.commit()
-        raise HTTPException(503, "No pudimos confirmar el reembolso. Inténtalo nuevamente o contacta a soporte.") from None
-    intent.provider_refund_id = result.provider_refund_id
-    intent.status = result.status
-    intent.failure_reason = None
-    if result.status != "approved":
+        if error.kind == "already_refunded" and not lookup:
+            # Mercado Pago did not supply a refund ID with this terminal response.
+            intent.provider_refund_id = f"reconciled:{intent.id}"
+            intent.status = "approved"
+            intent.failure_reason = error.kind
+        else:
+            intent.status = "rejected" if error.kind == "rejected" else ("pending" if lookup else "failed")
+            intent.failure_reason = error.kind
+            session.commit()
+            raise HTTPException(503, "No pudimos confirmar el reembolso. Inténtalo nuevamente o contacta a soporte.") from None
+    else:
+        intent.provider_refund_id = result.provider_refund_id
+        intent.status = result.status
+        intent.failure_reason = None
+    if intent.status != "approved":
         session.commit()
         raise HTTPException(503, "El reembolso está pendiente de confirmación.")
     intent.confirmed_at = now

@@ -36,7 +36,7 @@ def payments(session: Session, filters: ListFilters):
                Pago.confirmed_at, Servicio.status.label("service_status"),
                exists().where(Desembolso.service_id == Servicio.id).correlate(Servicio).label("already_paid_out"),
                exists().where(Reembolso.payment_id == Pago.id, Reembolso.status == "approved").correlate(Pago).label("already_refunded"),
-               exists().where(Reembolso.payment_id == Pago.id, Reembolso.status.in_(("pending", "failed")),
+               exists().where(Reembolso.payment_id == Pago.id, Reembolso.status.in_(("pending", "failed", "rejected")),
                               Reembolso.claim_id.is_(None)).correlate(Pago).label("refund_retryable"))
         .join(Cotizacion, Cotizacion.id == Pago.quotation_id)
         .join(Chat, Chat.id == Cotizacion.chat_id).join(FormularioServicio, FormularioServicio.id == Chat.form_id)
@@ -149,13 +149,14 @@ def refund_payment(session: Session, key: UUID, admin_id: UUID, reason: str | No
     service_id = session.scalar(select(Servicio.id).where(Servicio.accepted_quotation_id == payment.quotation_id))
     if service_id is None:
         intent = session.scalar(select(Reembolso).where(
-            Reembolso.payment_id == key, Reembolso.idempotency_key == trip_refund_key(key),
-        ))
+            Reembolso.payment_id == key, Reembolso.idempotency_key.startswith(trip_refund_key(key)),
+            Reembolso.status.in_(("pending", "failed", "rejected")),
+        ).order_by(Reembolso.status == "rejected", Reembolso.created_at.desc()).limit(1))
         if intent is None or not intent.captured_payment_id:
             raise HTTPException(409, "El pago no tiene un servicio asociado.")
         reason = require_reason(reason)
         provider = refund_provider_resolver(settings, require_simulator_env=True)(payment.provider)
-        execute_refund(session, provider, payment, intent.amount, key=intent.idempotency_key,
+        execute_refund(session, provider, payment, intent.amount, key=trip_refund_key(key),
                        captured_payment_id=intent.captured_payment_id, now=utc_now())
         if payment.status == "refunded":
             return

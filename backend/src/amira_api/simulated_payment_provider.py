@@ -46,6 +46,10 @@ class SimulatedPaymentProvider:
                full: bool = False) -> RefundResult:
         return RefundResult(f"sim_{idempotency_key}", "approved")
 
+    @staticmethod
+    def lookup_refund(captured_payment_id: str, refund_id: str, amount: Decimal) -> RefundResult:
+        return RefundResult(refund_id, "approved")
+
     def new_provider_payment_id(self) -> str:
         return f"sim_{uuid4().hex}"
 

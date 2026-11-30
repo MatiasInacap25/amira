@@ -31,6 +31,9 @@ class RefundProvider(Protocol):
                full: bool = False) -> RefundResult: ...
 
 
+    def lookup_refund(self, captured_payment_id: str, refund_id: str, amount: Decimal) -> RefundResult: ...
+
+
 class PaymentProvider(RefundProvider, Protocol):
     name: str
 

@@ -134,3 +134,65 @@ def test_mercado_pago_refund_sites(db, fleet, monkeypatch, site, amount):
     assert service.status == "cancelled"
     assert service.cancellation_retained_amount == 10001 - amount
     assert len(calls) == (2 if site == "admin_retry_customer" else 1)
+
+
+@pytest.mark.parametrize(("case", "statuses"), [
+    ("already", ["approved"]), ("rejected", ["rejected", "approved"]),
+    ("transient", ["failed", "approved"]), ("pending", ["pending", "approved"]),
+    ("lookup_refused", ["pending", "pending", "approved"]),
+])
+def test_cancellation_reconciles_refund_intent(db, fleet, case, statuses):
+    from uuid import uuid4
+    from amira_api.models import PaymentProviderTransaction
+    from amira_api.refund_service import ensure_no_unresolved_refund
+    from amira_api.service_cancellation import cancel_service
+
+    Reembolso.__table__.create(db.get_bind(), checkfirst=True)
+    service = fleet.service_a
+    payment = add_approved_payment(db, service, Decimal("10001"))
+    payment.provider = "mercado_pago"
+    PaymentProviderTransaction.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(PaymentProviderTransaction(provider_transaction_id="123", payment_id=payment.id,
+                                      created_at=utc_now(), status="approved"))
+    if case != "transient":  # Other cases also exercise backward compatibility with actor-suffixed keys.
+        db.add(Reembolso(id=uuid4(), payment_id=payment.id, provider=payment.provider, provider_refund_id="pending:test",
+                         idempotency_key=f"service:{service.id}:cancellation:customer", captured_payment_id="123",
+                         amount=9001, currency="CLP", status="failed"))
+    db.commit()
+    calls = []
+
+    def handle(request):
+        calls.append((request.method, request.headers.get("X-Idempotency-Key")))
+        n = len(calls)
+        if n == 1 and case in {"already", "rejected"}:
+            return httpx.Response(400, json={"cause": [{"code": 4296 if case == "already" else 4040}]})
+        if n == 1 and case == "transient":
+            raise httpx.ReadTimeout("timeout", request=request)
+        if n == 2 and case == "lookup_refused":
+            return httpx.Response(404, json={})
+        if request.method == "GET":
+            assert request.url.path == "/v1/payments/123/refunds/456"
+        return httpx.Response(201, json={"id": 456, "payment_id": 123, "amount": 9001,
+                                       "status": "pending" if n == 1 and case.startswith(("pending", "lookup")) else "approved"})
+
+    adapter = MercadoPagoProvider(access_token="fake", frontend_base_url="https://example.test",
+                                   test_seller_id="test", transport=httpx.MockTransport(handle))
+    for i, status in enumerate(statuses):
+        if status == "approved":
+            assert cancel_service(db, service.id, "provider" if i and case != "rejected" else "customer",
+                                  resolve_provider=lambda _: adapter)
+            db.commit()
+        else:
+            with pytest.raises(HTTPException):
+                cancel_service(db, service.id, "customer", resolve_provider=lambda _: adapter)
+        assert db.scalars(select(Reembolso.status)).all().count(status) == 1
+        assert service.status == ("cancelled" if status == "approved" else "confirmed")
+        if status == "rejected":
+            ensure_no_unresolved_refund(db, service.id)
+    assert service.cancellation_retained_amount == 1000
+    if case == "transient":
+        assert db.query(Reembolso).one().idempotency_key.endswith(f":{payment.id}:9001")
+    assert [method for method, _ in calls] == (["POST"] + ["GET"] * (len(statuses) - 1)
+                                              if case in {"pending", "lookup_refused"} else ["POST"] * len(statuses))
+    if case in {"transient", "rejected"}:
+        assert (calls[0][1] == calls[1][1]) == (case == "transient")

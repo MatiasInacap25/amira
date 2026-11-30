@@ -31,17 +31,23 @@ def cancel_service(session: Session, service_id: UUID, actor: Literal["customer"
     if expected_payment_id is not None and payment.id != expected_payment_id:
         raise HTTPException(409, "El pago seleccionado no corresponde al servicio.")
     provider = resolve_provider(payment.provider)
-    if payment.provider == SIMULATED_PROVIDER_NAME:
-        key = f"service:{service.id}:cancellation"
-    else:
-        prefix = f"service:{service.id}:cancellation:"
-        key = prefix + actor
-        if actor == "admin":
-            previous = session.scalar(select(Reembolso).where(Reembolso.payment_id == payment.id))
-            if previous is not None and previous.idempotency_key in {prefix + "customer", prefix + "provider"}:
-                key = previous.idempotency_key
-                actor = "customer" if key.endswith(":customer") else "provider"
+    key = f"service:{service.id}:cancellation"
     refunded, retained = cancellation_amounts(payment.amount, actor, payment.provider)
+    if payment.provider != SIMULATED_PROVIDER_NAME:
+        previous = session.scalar(select(Reembolso).where(
+            Reembolso.payment_id == payment.id, Reembolso.status.in_(("failed", "pending")),
+            Reembolso.idempotency_key.startswith(key + ":"),
+        ))
+        if previous is None:
+            key = f"{key}:{payment.id}:{refunded:.0f}"
+        else:
+            key = previous.idempotency_key.split(":attempt:")[0]
+            refunded, retained = previous.amount, payment.amount - previous.amount
+            original = key.rsplit(":", 1)[-1]
+            if original in {"customer", "provider", "admin"}:
+                actor = original
+            elif retained > 0:
+                actor = "customer"
     now = utc_now()
     execute_refund(session, provider, payment, refunded, key=key, now=now, service_id=service_id,
                    captured_payment_id=captured_id_for_refund(session, payment))

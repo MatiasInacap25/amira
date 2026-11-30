@@ -359,12 +359,13 @@ capacity conflicts, an external refund intent is committed before the call.
 The confirmed refund and service/payment transition commit together. On failure,
 the intent keeps a bounded failure reason and the same key and capture are used
 for retries. Until resolved, a failed or pending cancellation refund blocks
-service start. If a captured transaction cannot be identified unambiguously,
+service start. Definitive rejections release that block. Accepted pending refunds
+are rechecked by refund ID without resubmitting the original POST. If a captured transaction cannot be identified unambiguously,
 the API refuses the refund rather than choosing a charge.
 
 Administrators may retry a failed cancellation or shared-trip refund from the
 payment action, or a failed claim refund from the claim action. A cancellation
-retry preserves the original actor and amount. Simulation remains atomic and
+retry preserves the original refund amount. Simulation remains atomic and
 does not transfer money; its existing environment rules are unchanged.
 Apply additive migration `20261130_0002` before deploying.
 
