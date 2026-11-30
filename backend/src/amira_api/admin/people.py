@@ -217,7 +217,8 @@ def detail(session, entity: str, key: UUID):
             if location is not None:
                 tax_data.update(location)
         result["tax_data"] = tax_data
-        result["compliance"] = _compliance(session, key)
+        compliance = _compliance(session, key)
+        result["contract_acceptance"], result["counting_policy"] = compliance["contract"], compliance["policy"]
         result["recent_services"] = _rows(session, recent.where(Servicio.profile_id == key))
         result["driver_list"] = _rows(session, select(Conductor.id, _full_name().label("name"))
                                        .join(Usuario, Usuario.id == Conductor.user_id)

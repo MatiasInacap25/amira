@@ -1,6 +1,6 @@
 import {
   Banknote, Building2, CarFront, ClipboardList, FileCheck, FileText, House, Landmark, ListTree,
-  MailPlus, MessageSquare, Route, ScrollText, Settings, ShieldAlert, Star, Truck,
+  MailPlus, MessageSquare, Route, ScrollText, Settings, ShieldAlert, ShieldCheck, Star, Truck,
   UserRound, Wallet, WalletCards, Undo2,
 } from "lucide-react";
 
@@ -15,6 +15,7 @@ export const adminNavigation = [
   { name: "Revisión", links: [
     { slug: "documentos", label: "Documentos de conductores", icon: FileCheck },
     { slug: "cuentas-bancarias", label: "Cuentas bancarias", icon: Landmark },
+    { slug: "polizas", label: "Pólizas de seguro", icon: ShieldCheck },
     { slug: "reclamos", label: "Reclamos", icon: ShieldAlert },
     { slug: "valoraciones", label: "Valoraciones", icon: Star },
   ] },

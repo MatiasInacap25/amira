@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   claim: "Reclamo", window: "Plazo de reclamo vigente", bank_account: "Sin cuenta aprobada", payment: "Sin pago aprobado", none: "Sin bloqueo",
   released: "Liberado", criminal_record: "Certificado de antecedentes", driver_record: "Hoja de vida", resolved: "Resuelto",
   suspended: "Suspendido", disabled: "Deshabilitado", missing: "Sin documento", accepted: "Aceptada", revoked: "Revocada", expired: "Expirada",
+  responsabilidad_civil: "Responsabilidad civil", carga: "Carga", approved: "Aprobada", pending: "Pendiente",
 };
 
 const automaticResults: Record<string, string> = {
@@ -71,7 +72,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
     const timer = window.setInterval(() => router.refresh(), 5000);
     return () => window.clearInterval(timer);
   }, [router, watching]);
-  const title = (row: AdminRow) => String(row.name ?? row.email ?? row.plate ?? row.driver ?? row.id);
+  const title = (row: AdminRow) => String(row.name ?? row.email ?? row.plate ?? row.driver ?? row.policy_number ?? row.id);
   const showDetail = (id?: string) => {
     const query = writeFilters(id ? { ...filters, detail: id } : filters).toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
@@ -114,6 +115,10 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       else add("disable", "Deshabilitar", true);
     } else if (pathname.endsWith("/documentos")) {
       const blocked = row.status !== "in_review" ? "El documento no está en revisión." : undefined;
+      add("approve", "Aprobar", false, blocked);
+      add("reject", "Rechazar", true, blocked);
+    } else if (pathname.endsWith("/polizas")) {
+      const blocked = row.status !== "pending" ? "La póliza no está pendiente." : undefined;
       add("approve", "Aprobar", false, blocked);
       add("reject", "Rechazar", true, blocked);
     } else if (pathname.endsWith("/cuentas-bancarias")) {
@@ -215,7 +220,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       actions={actions} filters={filters} pathname={pathname} total={data?.total ?? 0} limit={data?.limit ?? 20} offset={data?.offset ?? 0}
       error={!data} onRetry={() => router.refresh()}
     />
-    {detailId && <DetailDrawer wide={pathname.endsWith("/documentos")} title={detail ? title(detail) : "Detalle no disponible"} onClose={() => showDetail()}>
+    {detailId && <DetailDrawer wide={pathname.endsWith("/documentos") || pathname.endsWith("/polizas")} title={detail ? title(detail) : "Detalle no disponible"} onClose={() => showDetail()}>
       {detail ? <>
         {(pathname.endsWith("/chats") || (pathname.endsWith("/reclamos") && typeof detail.chat_id === "string")) &&
           <AdminTranscript key={detail.id} chatId={pathname.endsWith("/chats") ? detail.id : String(detail.chat_id)}
@@ -235,7 +240,11 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
             <p>{valueOf(detail.result, { key: "result", label: "Resultado automático" })}</p>
           </section>
         </div>}
-        {pathname.endsWith("/documentos") && detail.status === "in_review" && <div className="mb-4 flex gap-2">
+        {pathname.endsWith("/polizas") && <section className="mb-4">
+          <h3 className="mb-2 font-semibold">Póliza PDF</h3>
+          {typeof detail.pdf_url === "string" ? <iframe src={detail.pdf_url} title="Póliza PDF" className="h-80 w-full rounded border" referrerPolicy="no-referrer" /> : <p>Sin PDF disponible.</p>}
+        </section>}
+        {(pathname.endsWith("/documentos") ? detail.status === "in_review" : pathname.endsWith("/polizas") && detail.status === "pending") && <div className="mb-4 flex gap-2">
           <button className="admin-button admin-primary" type="button" onClick={() => setMutation({ row: detail, choice: { action: "approve", label: "Aprobar" } })}>Aprobar</button>
           <button className="admin-button" type="button" onClick={() => setMutation({ row: detail, choice: { action: "reject", label: "Rechazar", reason: true } })}>Rechazar</button>
         </div>}
@@ -251,7 +260,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         ? "El servicio se cancelará y el pago simulado se reembolsará por completo."
         : mutation.choice.action === "resolve_provider" ? "El servicio volverá a completado y aplicarán las reglas normales de desembolso."
         : "La acción quedará registrada en la auditoría."}
-      minReasonLength={mutation.choice.action === "reject_tax_data" ? 1 : undefined}
+      minReasonLength={mutation.choice.action === "reject_tax_data" || pathname.endsWith("/polizas") ? 1 : undefined}
       pending={saving} onClose={() => { if (!saving) setMutation(null); }}
       onConfirm={(reason) => { void save(mutation.row, mutation.choice.action, reason ? { reason } : {}); }} />}
     {edit && resource.edits && <DetailDrawer title={`Editar: ${title(edit)}`} onClose={() => { if (!saving) setEdit(null); }}>

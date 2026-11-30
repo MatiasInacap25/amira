@@ -41,11 +41,12 @@ Objective: a provider owner must accept the current mandate contract (stored wit
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1, S2, S3, S4, S7 backend | delegated (Sonnet subagent, user request) | done | see Log L4 |
-| T2 | S5, S6, S7 frontend | delegated (same subagent) | pending | |
+| T1 | S1, S2, S3, S4, S7 backend | delegated (Sonnet subagent, user request) | done | 085dc05 |
+| T2 | S5, S6, S7 frontend | delegated (same subagent) | done | see git log (feat(provider): add contract and insurance settings) |
 
 ## Log
 - L1 (2026-11-29) User request: "lanza el sub agente para el punto 1" (contrato y póliza del transportista, requisitos 10 y 13), after approving the design in S0.
 - L2 (2026-11-29) User decided not to deploy the payout cron ("no es necesario el cron, ya que tengo que presentar el proyecto en vivo").
 - L3 (2026-11-29) Risk high: migration (item 1), permissions and private documents (item 2) → native review per commit before shipping.
 - L4 (2026-11-29) T1 backend done. RED observed first (collection ImportError for the new test module; migration graph, badges and migration-content tests failing), then GREEN: `uv run pytest -q` 1438 passed, 201 skipped, 1 xfailed, 1 failed (known `test_payment_composition_root_constructs_configured_adapter`, no .env); `alembic heads` = 20261129_0001 only; offline `upgrade head --sql` ok. Migration `20261129_0001`. Existing publish tests got a `_comply` fixture helper (contract + approved policy), assertions unchanged except `missing` now also lists `contract`, `insurance`.
+- L5 (2026-11-29) T2 frontend done. Unit helpers RED (module missing) then GREEN (`node --test tests/unit/*.mjs`: 269 pass, 0 fail). Playwright specs for the provider sections, admin review and provider detail were written after the components (not RED-first). Observed: `npm run lint` clean; `NEXT_TELEMETRY_DISABLED=1 npm run build` ok; full `npx playwright test` 549 passed. Admin provider detail now returns `contract_acceptance` and `counting_policy` (backend README updated). `INSURANCE_POLICIES_BUCKET` must be created as a private bucket and set in the backend env before policy uploads work (503 otherwise).

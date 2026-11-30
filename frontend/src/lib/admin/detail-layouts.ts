@@ -45,6 +45,11 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
       field("declares_active_activities", "Declaración de inicio de actividades vigente", "yesno"),
       date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
       recordStatus: status("tax_status", "Estado tributario") },
+    nested("Contrato aceptado", "contract_acceptance", field("version", "Versión"), date("accepted_at", "Aceptado el"),
+      field("ip", "Dirección IP"), field("current", "Es la versión vigente", "yesno")),
+    nested("Póliza vigente", "counting_policy", field("insurer", "Aseguradora"), field("policy_number", "N° de póliza"),
+      field("coverage_type", "Cobertura", "status"), money("insured_amount", "Monto asegurado"),
+      date("valid_from", "Vigencia desde"), date("valid_to", "Vigencia hasta")),
     group("Actividad", "drivers", "vehicles", "services", field("open_services", "Servicios abiertos"), "rating", field("claims", "Reclamos")),
     group("Finanzas", money("paid_out", "Desembolsos recibidos"), status("bank_status", "Cuenta bancaria")),
     recentServices, list("Conductores", "driver_list", link("name", "Nombre", "conductores", "id")),
@@ -78,6 +83,11 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
     group("Cuenta bancaria", provider, "bank_name", status("account_type", "Tipo de cuenta"), "masked_number",
       field("payouts_enabled", "Desembolsos habilitados")),
     group("Titularidad", "holder_rut", "profile_rut", "matches", "created_at"),
+  ] },
+  "/api/admin/review/insurance-policies": { title: "Póliza de seguro", sections: [
+    group("Póliza", provider, "insurer", "policy_number", status("coverage_type", "Cobertura"), money("insured_amount", "Monto asegurado"),
+      date("valid_from", "Vigencia desde"), date("valid_to", "Vigencia hasta"), "created_at"),
+    group("Revisión", date("reviewed_at", "Revisada el"), field("rejection_reason", "Motivo del rechazo")),
   ] },
   "/api/admin/review/claims": { title: "Reclamo", sections: [
     group("Reclamo", service, "customer", provider, "reason", "amount"),

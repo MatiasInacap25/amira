@@ -83,6 +83,16 @@ export const adminResources: Record<string, AdminResource> = {
     filters: [options("status", "Estado", [["pending", "Pendiente"], ["active", "Aprobada"], ["rejected", "Rechazada"], ["disabled", "Deshabilitada"]]),
       options("matches", "Coincide", [["true", "Sí"], ["false", "No"]]), providerFilter],
   },
+  polizas: {
+    title: "Pólizas de seguro", description: "Revisa el PDF y decide sobre las pólizas enviadas por los proveedores.",
+    path: "/api/admin/review/insurance-policies", defaults: { status: "pending" },
+    fields: [field("provider", "Proveedor"), field("insurer", "Aseguradora"), field("policy_number", "N° de póliza"),
+      field("coverage_type", "Cobertura", "status"), field("insured_amount", "Monto asegurado", "money"),
+      field("valid_from", "Vigencia desde", "date"), field("valid_to", "Vigencia hasta", "date"), status,
+      field("created_at", "Enviada", "date", "created_at")],
+    filters: [options("status", "Estado", [["pending", "Pendiente"], ["approved", "Aprobada"], ["rejected", "Rechazada"]]),
+      providerFilter, ...dates],
+  },
   reclamos: {
     title: "Reclamos", description: "Revisa la evidencia y resuelve servicios en disputa.", path: "/api/admin/review/claims", defaults: { status: "open" },
     fields: [field("id", "N° reclamo"), field("service_id", "Servicio"), field("customer", "Cliente"), field("provider", "Proveedor"),
