@@ -88,6 +88,12 @@ export function chileDate(value: string): string {
   return CHILE_DATE.format(new Date(value)).replaceAll("/", "-");
 }
 
+// Date-only values (YYYY-MM-DD) are calendar days: parsing them as instants would shift them in Chile time.
+export function dateOnly(value: string): string {
+  const [year, month, day] = value.split("-");
+  return `${day}-${month}-${year}`;
+}
+
 export function contractAcceptedLabel(acceptedAt: string): string {
   return `Aceptado el ${chileDate(acceptedAt)}`;
 }

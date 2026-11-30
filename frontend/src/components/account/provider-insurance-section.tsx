@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   COVERAGE_TYPES,
-  chileDate,
+  dateOnly,
   coverageTypeLabel,
   expiryWarning,
   hasPdfHeader,
@@ -90,7 +90,7 @@ function PolicyCard({ policy, ownerId }: { policy: InsurancePolicy; ownerId: str
         <strong>{policy.insurer}</strong>
         <p>
           N° {policy.policy_number} · {coverageTypeLabel(policy.coverage_type)} · {clp.format(policy.insured_amount)} · Vigente del{" "}
-          {chileDate(policy.valid_from)} al {chileDate(policy.valid_to)}
+          {dateOnly(policy.valid_from)} al {dateOnly(policy.valid_to)}
         </p>
       </div>
       <p className="provider-tax-chip" data-status={chip.tone}>{chip.label}</p>

@@ -3,7 +3,7 @@ import { register } from "node:module";
 import { test } from "node:test";
 
 register("../support/alias-loader.mjs", import.meta.url);
-const { COVERAGE_TYPES, contractAcceptedLabel, expiryWarning, hasPdfHeader, policyChip, policyFormErrors } = await import(
+const { COVERAGE_TYPES, contractAcceptedLabel, dateOnly, expiryWarning, hasPdfHeader, policyChip, policyFormErrors } = await import(
   "../../src/lib/provider-compliance.ts"
 );
 const { missingProfileLabels } = await import("../../src/lib/provider-profile-api.ts");
@@ -65,4 +65,9 @@ test("the publish checklist names the contract and insurance requirements", () =
     "Aceptar el contrato vigente",
     "Póliza de seguro aprobada y vigente",
   ]);
+});
+
+test("a date-only value keeps its calendar day with no timezone shift", () => {
+  assert.equal(dateOnly("2026-11-01"), "01-11-2026");
+  assert.equal(dateOnly("2027-01-31"), "31-01-2027");
 });
