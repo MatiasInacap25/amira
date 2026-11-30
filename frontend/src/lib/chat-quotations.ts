@@ -95,9 +95,10 @@ export function canRejectQuotation(quotation: QuotationWindow, now: Date): boole
   return canPayQuotation(quotation, now);
 }
 
-// Payment statuses are not enumerated by the contract, so only an explicit "rejected" is a failure.
+// A refund and a manual review are distinct from a completed or rejected payment.
 // A paid quotation is the single source of truth for success.
-export function paymentResultState(input: { quotationStatus: string; status?: string | null }): "success" | "failure" | "pending" | "review" {
+export function paymentResultState(input: { quotationStatus: string; status?: string | null }): "success" | "failure" | "pending" | "review" | "refunded" {
+  if (input.status === "refunded") return "refunded";
   if (input.status === "review") return "review";
   if (input.quotationStatus === "paid") return "success";
   if (input.status === "rejected") return "failure";

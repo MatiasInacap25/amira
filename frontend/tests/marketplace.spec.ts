@@ -722,6 +722,8 @@ test("quote modal sends acceptsSharing false when the customer leaves the sharin
   await signInAsPhotoCustomer(page);
   const dialog = await openImageQuoteDialog(page);
   await expect(dialog.getByLabel("¿Aceptas compartir el vehículo con otro cliente?")).toHaveValue("false");
+  await expect(dialog.locator("#quote-weight")).not.toHaveAttribute("required", "");
+  await expect(dialog.locator("#quote-volume")).not.toHaveAttribute("required", "");
   await fillRequiredQuote(dialog);
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
@@ -739,12 +741,18 @@ test("quote modal sends acceptsSharing true when the customer chooses Sí", asyn
   await signInAsPhotoCustomer(page);
   const dialog = await openImageQuoteDialog(page);
   await dialog.getByLabel("¿Aceptas compartir el vehículo con otro cliente?").selectOption("true");
+  await expect(dialog.locator("#quote-weight")).toHaveAttribute("required", "");
+  await expect(dialog.locator("#quote-volume")).toHaveAttribute("required", "");
   await fillRequiredQuote(dialog);
+  await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
+  expect(bodies).toHaveLength(0);
+  await dialog.locator("#quote-weight").fill("10");
+  await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
   await expect(dialog.getByRole("heading", { name: "Solicitud enviada" })).toBeVisible();
   expect(bodies).toHaveLength(1);
-  expect(bodies[0]).toMatchObject({ acceptsSharing: true });
+  expect(bodies[0]).toMatchObject({ acceptsSharing: true, estimatedWeight: "10", estimatedVolume: "1" });
 });
 
 test("a normal quote request without a shared trip sends no requestedTripId", async ({ page }) => {

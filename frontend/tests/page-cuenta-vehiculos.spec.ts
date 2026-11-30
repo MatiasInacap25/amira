@@ -31,6 +31,7 @@ type Vehicle = {
   model: string;
   year: number | null;
   maximumWeight: number | null;
+  maximumVolume: number | null;
   url: string;
   expiresAt: string;
 };
@@ -60,6 +61,7 @@ function vehicle(overrides: Partial<Vehicle> = {}): Vehicle {
     model: "Porter",
     year: 2019,
     maximumWeight: 1200.5,
+    maximumVolume: 10,
     url: `https://storage.example.test/vehicles/profile-1/vehicle-1.png?token=signed`,
     expiresAt: "2026-11-07T12:05:00.000Z",
     ...overrides,
@@ -142,7 +144,7 @@ async function mockVehiclesApi(
         await route.fulfill({ status: options.createStatus, headers: corsHeaders, json: { detail: options.createDetail ?? "" } });
         return;
       }
-      const created = vehicle({ vehicleId: `vehicle-${vehicles.length + 1}`, plate: "ZXCV34", brand: "Toyota", model: "Hiace", year: null, maximumWeight: null });
+      const created = vehicle({ vehicleId: `vehicle-${vehicles.length + 1}`, plate: "ZXCV34", brand: "Toyota", model: "Hiace", year: null, maximumWeight: 100, maximumVolume: 4 });
       vehicles.push(created);
       await route.fulfill({ status: 201, headers: corsHeaders, json: { vehicleId: created.vehicleId } });
       return;
@@ -163,12 +165,13 @@ async function mockVehiclesApi(
   return { requests, vehicles };
 }
 
-async function fillForm(page: Page, fields: { plate?: string; brand?: string; model?: string; year?: string; weight?: string }) {
+async function fillForm(page: Page, fields: { plate?: string; brand?: string; model?: string; year?: string; weight?: string; volume?: string }) {
   await page.locator("#vehicle-plate").fill(fields.plate ?? "");
   await page.locator("#vehicle-brand").fill(fields.brand ?? "");
   await page.locator("#vehicle-model").fill(fields.model ?? "");
   await page.locator("#vehicle-year").fill(fields.year ?? "");
-  await page.locator("#vehicle-maximum-weight").fill(fields.weight ?? "");
+  await page.locator("#vehicle-maximum-weight").fill(fields.weight ?? "100");
+  await page.locator("#vehicle-maximum-volume").fill(fields.volume ?? "4");
 }
 
 test.describe("cuenta vehiculos", () => {
@@ -185,6 +188,8 @@ test.describe("cuenta vehiculos", () => {
     expect(post?.path).toBe("/api/provider/vehicles");
     expect(post?.contentType).toContain("multipart/form-data");
     expect(post?.body).toContain('name="plate"');
+    expect(post?.body).toContain('name="maximum_weight"');
+    expect(post?.body).toContain('name="maximum_volume"');
     expect(post?.body).toContain("zxcv 34");
     expect(post?.body).toContain('name="photo"; filename="auto.png"');
     await expect(page.getByRole("list", { name: "Vehículos registrados" }).getByRole("listitem")).toHaveCount(1);
@@ -196,6 +201,10 @@ test.describe("cuenta vehiculos", () => {
     await signInToVehicles(page);
 
     await page.getByRole("button", { name: "Registrar vehículo" }).click();
+    await expect(page.locator("#vehicle-maximum-weight")).toHaveAttribute("required", "");
+    await expect(page.locator("#vehicle-maximum-volume")).toHaveAttribute("required", "");
+    await expect(page.locator("#vehicle-maximum-weight-error")).toHaveText("Ingresa el peso máximo (kg).");
+    await expect(page.locator("#vehicle-maximum-volume-error")).toHaveText("Ingresa el volumen máximo (m³).");
     await expect(page.locator("#vehicle-plate-error")).toHaveText("Ingresa la patente.");
     await expect(page.locator("#vehicle-brand-error")).toHaveText("Ingresa la marca.");
     await expect(page.locator("#vehicle-model-error")).toHaveText("Ingresa el modelo.");
@@ -253,4 +262,11 @@ test.describe("cuenta vehiculos", () => {
     expect(deletion?.path).toBe("/api/provider/vehicles/vehicle-1");
     expect(api.vehicles).toEqual([]);
   });
+});
+
+
+test("legacy vehicles show how to qualify for shared trips", async ({ page }) => {
+  await mockVehiclesApi(page, { vehicles: [vehicle({ maximumWeight: null, maximumVolume: null })] });
+  await signInToVehicles(page);
+  await expect(page.getByText("Completa peso y volumen para usarlo en viajes compartidos")).toBeVisible();
 });

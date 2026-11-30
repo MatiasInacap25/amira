@@ -232,3 +232,14 @@ test("a payment in review with an existing service does not imply that no servic
   await expect(page.getByText("El servicio no fue confirmado", { exact: false })).toHaveCount(0);
   await expect(page.getByText("intentarlo nuevamente", { exact: false })).toHaveCount(0);
 });
+
+
+test("a refunded shared-trip payment says no service was confirmed", async ({ page }) => {
+  await signInToResult(page);
+  await page.route(statusPath, async (route) => route.fulfill({ json: { ...pendingPayment, status: "refunded" } }));
+  await page.goto(resultPath);
+
+  await expect(page.getByRole("heading", { name: "Pago reembolsado" })).toBeVisible();
+  await expect(page.getByText("Se devolvió el pago y el servicio no quedó confirmado.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Volver a la conversación" })).toHaveAttribute("href", "/mensajes/chat-1");
+});

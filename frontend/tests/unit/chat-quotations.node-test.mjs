@@ -84,3 +84,8 @@ test("maps the payment return to success, failure or pending", () => {
   assert.equal(paymentResultState({ quotationStatus: "pending", status: "rejected" }), "failure");
   assert.equal(paymentResultState({ quotationStatus: "pending", status: "pending" }), "pending");
 });
+
+
+test("a refunded shared-trip payment is terminal, not pending", () => {
+  assert.equal(paymentResultState({ quotationStatus: "pending", status: "refunded" }), "refunded");
+});

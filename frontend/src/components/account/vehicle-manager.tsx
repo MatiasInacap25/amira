@@ -110,9 +110,13 @@ export function VehicleManager({ token }: { token: string }) {
             <input aria-describedby={errors.year ? "vehicle-year-error" : undefined} aria-invalid={errors.year ? true : undefined} id="vehicle-year" inputMode="numeric" max={VEHICLE_YEAR_MAX} min={VEHICLE_YEAR_MIN} onChange={(event) => update("year", event.target.value)} type="number" value={values.year} />
             {errors.year && <span className="auth-field-error" id="vehicle-year-error">{errors.year}</span>}
           </label>
-          <label className="auth-field" htmlFor="vehicle-maximum-weight">Peso máximo en kg (opcional)
-            <input aria-describedby={errors.maximumWeight ? "vehicle-maximum-weight-error" : undefined} aria-invalid={errors.maximumWeight ? true : undefined} id="vehicle-maximum-weight" inputMode="decimal" onChange={(event) => update("maximumWeight", event.target.value)} type="text" value={values.maximumWeight} />
+          <label className="auth-field" htmlFor="vehicle-maximum-weight">Peso máximo (kg)
+            <input aria-describedby={errors.maximumWeight ? "vehicle-maximum-weight-error" : undefined} aria-invalid={errors.maximumWeight ? true : undefined} id="vehicle-maximum-weight" inputMode="decimal" onChange={(event) => update("maximumWeight", event.target.value)} required type="text" value={values.maximumWeight} />
             {errors.maximumWeight && <span className="auth-field-error" id="vehicle-maximum-weight-error">{errors.maximumWeight}</span>}
+          </label>
+          <label className="auth-field" htmlFor="vehicle-maximum-volume">Volumen máximo (m³)
+            <input aria-describedby={errors.maximumVolume ? "vehicle-maximum-volume-error" : undefined} aria-invalid={errors.maximumVolume ? true : undefined} id="vehicle-maximum-volume" inputMode="decimal" onChange={(event) => update("maximumVolume", event.target.value)} required type="text" value={values.maximumVolume} />
+            {errors.maximumVolume && <span className="auth-field-error" id="vehicle-maximum-volume-error">{errors.maximumVolume}</span>}
           </label>
           <label className="auth-field" htmlFor="vehicle-photo">Foto del vehículo
             <input accept={VEHICLE_PHOTO_TYPES.join(",")} aria-describedby={errors.photo ? "vehicle-photo-error" : undefined} aria-invalid={errors.photo ? true : undefined} id="vehicle-photo" key={fileInputKey} onChange={(event) => update("photo", event.target.files?.[0] ?? null)} type="file" />
@@ -136,8 +140,10 @@ export function VehicleManager({ token }: { token: string }) {
                   <p>
                     {vehicle.brand} {vehicle.model}
                     {vehicle.year !== null ? ` · ${vehicle.year}` : ""}
-                    {vehicle.maximumWeight !== null ? ` · ${vehicle.maximumWeight} kg` : ""}
+                    {vehicle.maximumVolume != null ? ` · ${vehicle.maximumVolume} m³` : ""}
+                    {vehicle.maximumWeight != null ? ` · ${vehicle.maximumWeight} kg` : ""}
                   </p>
+                  {(vehicle.maximumWeight == null || vehicle.maximumVolume == null) && <p>Completa peso y volumen para usarlo en viajes compartidos</p>}
                   <button aria-label={`Eliminar vehículo ${vehicle.plate}`} className="auth-secondary-action" disabled={busy} onClick={() => void remove(vehicle)} type="button">Eliminar</button>
                 </div>
               </li>
