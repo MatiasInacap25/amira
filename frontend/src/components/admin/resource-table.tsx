@@ -154,8 +154,8 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       if (typeof row.service_id === "string") link("servicios", "detail", "Ver servicio", encodeURIComponent(row.service_id));
       const why = row.status !== "approved" ? "Solo se puede reembolsar un pago aprobado" :
         row.already_paid_out || row.already_refunded ? "El servicio ya tiene un desembolso o reembolso." :
-        row.payment_provider !== "simulated" ? "Solo se pueden reembolsar pagos simulados." :
-        row.service_status !== "confirmed" ? "El flujo de cancelación requiere un servicio confirmado." : undefined;
+        !["simulated", "mercado_pago"].includes(String(row.payment_provider)) ? "El proveedor no admite reembolsos." :
+        !row.refund_retryable && row.service_status !== "confirmed" ? "El flujo de cancelación requiere un servicio confirmado." : undefined;
       add("refund", "Reembolsar", true, why);
     } else if (pathname.endsWith("/reembolsos") || pathname.endsWith("/desembolsos")) {
       if (typeof row.service_id === "string") link("servicios", "detail", "Ver servicio", encodeURIComponent(row.service_id));
@@ -256,8 +256,9 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
     {mutation && <Dialog title={`${mutation.choice.label}: ${title(mutation.row)}`}
       consequence={mutation.choice.action === "suspend" ? `El perfil se ocultará. Sus ${Number(mutation.row.open_services ?? 0)} servicios abiertos no se cancelarán.` : mutation.choice.action === "delete" ? "El tipo de servicio se eliminará de forma permanente."
         : mutation.choice.action === "deactivate" ? "El tipo se ocultará en el catálogo público sin alterar sus referencias."
-        : ["cancel", "refund"].includes(mutation.choice.action) ? "El servicio se cancelará y el cliente recibirá un reembolso simulado del 100 %, sin retención." : mutation.choice.action === "resolve_customer"
-        ? "El servicio se cancelará y el pago simulado se reembolsará por completo."
+        : mutation.choice.action === "refund" && mutation.row.refund_retryable ? "Se reintentará el reembolso registrado sin cambiar el monto."
+        : ["cancel", "refund"].includes(mutation.choice.action) ? "El servicio se cancelará y el cliente recibirá un reembolso según el pago y la operación registrada." : mutation.choice.action === "resolve_customer"
+        ? "El servicio se cancelará y el pago se reembolsará por completo."
         : mutation.choice.action === "resolve_provider" ? "El servicio volverá a completado y aplicarán las reglas normales de desembolso."
         : "La acción quedará registrada en la auditoría."}
       minReasonLength={mutation.choice.action === "reject_tax_data" || pathname.endsWith("/polizas") ? 1 : undefined}

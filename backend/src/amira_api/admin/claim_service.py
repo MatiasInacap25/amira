@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 from amira_api.admin.audit import append_audit
 from amira_api.clock import utc_now
 from amira_api.models import Desembolso, Reclamo, Servicio
-from amira_api.service_cancellation import approved_refundable_payment, mark_cancelled, record_simulated_refund
+from amira_api.payment_provider import SIMULATED_PROVIDER_NAME
+from amira_api.payment_routes import refund_provider_resolver
+from amira_api.refund_service import captured_id_for_refund, ensure_no_unresolved_refund, execute_refund
+from amira_api.service_cancellation import approved_refundable_payment, mark_cancelled
 from amira_api.service_views import CLAIM_OPEN
 from amira_api.settings import Settings
-from amira_api.simulated_payment_provider import SIMULATOR_APP_ENVS
 
 
 def require_reason(reason: str | None) -> str:
@@ -39,12 +41,16 @@ def resolve_claim(session: Session, claim_id: UUID, admin_id: UUID, resolution: 
         raise HTTPException(409, "El servicio tiene más de un reclamo abierto.")
     now = utc_now()
     if resolution == "customer":
-        if "app_env" not in settings.model_fields_set or settings.app_env.strip().lower() not in SIMULATOR_APP_ENVS:
-            raise HTTPException(503, "El reembolso simulado no está habilitado.")
         payment = approved_refundable_payment(session, service)
-        record_simulated_refund(session, service, payment, payment.amount, now, claim_id=claim.id)
-        mark_cancelled(service, "admin", payment.amount, Decimal(0), now)
+        provider = refund_provider_resolver(settings, require_simulator_env=True)(payment.provider)
+        execute_refund(session, provider, payment, payment.amount, key=f"claim:{claim_id}:refund", now=now,
+                       service_id=service_id, claim_id=claim_id, captured_payment_id=captured_id_for_refund(session, payment))
+        if claim.status != CLAIM_OPEN:
+            return
+        mark_cancelled(service, "admin", payment.amount, Decimal(0), now,
+                       simulated=payment.provider == SIMULATED_PROVIDER_NAME)
     else:
+        ensure_no_unresolved_refund(session, service_id)
         service.status = "completed"
     claim.status = "resolved"
     claim.resolution = resolution

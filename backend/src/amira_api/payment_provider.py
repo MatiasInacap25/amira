@@ -4,13 +4,34 @@ Adapters are chosen by the composition root (payment_routes), never by the domai
 another adapter that implements this protocol.
 """
 
-from typing import Protocol
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Literal, Protocol
 from uuid import UUID
 
 SIMULATED_PROVIDER_NAME = "simulated"
 
 
-class PaymentProvider(Protocol):
+@dataclass(frozen=True)
+class RefundResult:
+    provider_refund_id: str
+    status: Literal["approved", "pending"]
+
+
+class RefundError(Exception):
+    def __init__(self, kind: Literal["already_refunded", "rejected", "unavailable"]) -> None:
+        super().__init__(kind)
+        self.kind = kind
+
+
+class RefundProvider(Protocol):
+    name: str
+
+    def refund(self, captured_payment_id: str, amount: Decimal, *, idempotency_key: str,
+               full: bool = False) -> RefundResult: ...
+
+
+class PaymentProvider(RefundProvider, Protocol):
     name: str
 
     def new_provider_payment_id(self) -> str:

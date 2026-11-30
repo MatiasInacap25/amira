@@ -1434,17 +1434,17 @@ test("an unverified driver is shown but cannot be chosen for a shared trip", asy
   await expect(dialog.getByRole("option", { name: "Lucía Soto" })).not.toHaveAttribute("disabled", "");
 });
 
-for (const viewer of ["customer", "provider"] as const) {
-  test(`${viewer} cancellation confirms refund policy and renders the persisted simulated result`, async ({ page }) => {
+for (const [viewer, simulated] of [["customer", true], ["provider", true], ["customer", false]] as const) {
+  test(`${viewer} cancellation confirms refund policy and renders the persisted ${simulated ? "simulated" : "Mercado Pago"} result`, async ({ page }) => {
     let cancelled = false;
     let posts = 0;
-    const refund = viewer === "customer" ? 40500.09 : 45000.1;
-    const retained = viewer === "customer" ? 4500.01 : 0;
+    const refund = simulated ? (viewer === "customer" ? 40500.09 : 45000.1) : 9001;
+    const retained = simulated ? (viewer === "customer" ? 4500.01 : 0) : 1000;
     const initial = serviceDetail({ status: "confirmed", startedAt: null, completedAt: null, amount: 45000.1,
       viewerRole: viewer, canManage: viewer === "provider", canCancel: true, canClaim: false, canConsent: false });
     const result = { ...initial, status: "cancelled", canCancel: false, cancellation: {
       cancelledAt: "2026-11-16T12:00:00Z", cancelledBy: viewer, refundedAmount: refund,
-      retainedAmount: retained, currency: "CLP", simulated: true,
+      retainedAmount: retained, currency: "CLP", simulated,
     } };
     await mockServiceDetail(page, viewer, async (route) => route.fulfill({ json: cancelled ? result : initial }));
     await page.route("**/api/provider/services/service-1/assignment-options", async (route) => route.fulfill({ json: { drivers: [], vehicles: [] } }));
@@ -1465,8 +1465,9 @@ for (const viewer of ["customer", "provider"] as const) {
     await confirmation.getByRole("button", { name: "Confirmar cancelación", exact: true }).click();
     await expect(page.locator(".account-service-status")).toHaveText("Cancelado");
     const summary = page.getByRole("region", { name: "Cancelación del servicio" });
-    await expect(summary).toContainText(viewer === "customer" ? "40.500,09" : "45.000,1");
-    await expect(summary).toContainText("simulado");
+    await expect(summary).toContainText(simulated ? (viewer === "customer" ? "40.500,09" : "45.000,1") : "9.001");
+    if (simulated) await expect(summary).toContainText("simulado");
+    else await expect(summary).not.toContainText("simulado");
     await expect(page.getByRole("button", { name: "Publicar como viaje compartido" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Iniciar servicio" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Cancelar servicio", exact: true })).toHaveCount(0);

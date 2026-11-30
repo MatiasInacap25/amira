@@ -10,11 +10,12 @@ import hmac
 import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from amira_api.clock import utc_now
-from amira_api.payment_provider import SIMULATED_PROVIDER_NAME
+from amira_api.payment_provider import SIMULATED_PROVIDER_NAME, RefundResult
 
 SIMULATOR_APP_ENVS = frozenset({"development", "local", "test"})
 CHECKOUT_TOKEN_TTL = timedelta(minutes=15)
@@ -39,6 +40,11 @@ class SimulatedPaymentProvider:
         self._secret = secret.encode("utf-8")
         self._frontend_base_url = frontend_base_url.rstrip("/")
         self._clock = clock
+
+    @staticmethod
+    def refund(captured_payment_id: str, amount: Decimal, *, idempotency_key: str,
+               full: bool = False) -> RefundResult:
+        return RefundResult(f"sim_{idempotency_key}", "approved")
 
     def new_provider_payment_id(self) -> str:
         return f"sim_{uuid4().hex}"

@@ -121,3 +121,40 @@ def test_verified_evidence_exposes_only_recordable_fields():
     assert entry.live_mode is False
     assert entry.amount == 80000
     assert "private@example.test" not in repr(entry)
+
+
+@pytest.mark.parametrize("full", [True, False])
+def test_refund_uses_captured_payment_id_amount_and_idempotency_key(full):
+    import json
+
+    def handler(request):
+        assert request.method == "POST"
+        assert request.url.path == "/v1/payments/123/refunds"
+        assert request.headers["X-Idempotency-Key"] == "refund-attempt-1"
+        assert json.loads(request.content) == ({} if full else {"amount": 2500})
+        return httpx.Response(201, json={"id": 456, "payment_id": 123, "amount": 2500, "status": "approved"})
+
+    outcome = provider(handler).refund("123", Decimal("2500"), idempotency_key="refund-attempt-1", full=full)
+    assert (outcome.provider_refund_id, outcome.status) == ("456", "approved")
+
+
+@pytest.mark.parametrize(("code", "kind"), [(4296, "already_refunded"), (4040, "rejected"), (None, "unavailable")])
+def test_refund_errors_are_typed(code, kind):
+    from amira_api.payment_provider import RefundError
+
+    def handler(request):
+        if code is None:
+            raise httpx.ReadTimeout("timeout", request=request)
+        return httpx.Response(400, json={"cause": [{"code": code}]})
+
+    with pytest.raises(RefundError) as caught:
+        provider(handler).refund("123", Decimal("2500"), idempotency_key="refund-attempt-1")
+    assert caught.value.kind == kind
+
+
+def test_simulated_refund_keeps_the_existing_deterministic_provider_id():
+    from amira_api.simulated_payment_provider import SimulatedPaymentProvider
+
+    simulator = SimulatedPaymentProvider(secret="test", frontend_base_url="https://example.test", app_env="test")
+    outcome = simulator.refund("sim_payment", Decimal("2500"), idempotency_key="service:123:cancellation")
+    assert (outcome.provider_refund_id, outcome.status) == ("sim_service:123:cancellation", "approved")

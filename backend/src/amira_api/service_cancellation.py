@@ -1,11 +1,12 @@
-"""Atomic, idempotent simulated refunds for pre-start service cancellation.
+"""Idempotent refunds for pre-start service cancellation.
 
 The caller authenticates ownership and locks the service row, serializing with start and assignment.
 Trip membership is intentionally preserved: cancelling a service never cancels its shared route.
 """
+from collections.abc import Callable
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -13,27 +14,48 @@ from sqlalchemy.orm import Session
 
 from amira_api.clock import utc_now
 from amira_api.models import Pago, Reembolso, Servicio
-from amira_api.payment_provider import SIMULATED_PROVIDER_NAME
+from amira_api.payment_provider import RefundProvider, SIMULATED_PROVIDER_NAME
+from amira_api.refund_service import captured_id_for_refund, execute_refund
 
 
 def cancel_service(session: Session, service_id: UUID, actor: Literal["customer", "provider", "admin"],
-                   *, expected_payment_id: UUID | None = None) -> None:
+                   *, resolve_provider: Callable[[str], RefundProvider], expected_payment_id: UUID | None = None) -> bool:
     service = session.execute(
         select(Servicio).where(Servicio.id == service_id).with_for_update().execution_options(populate_existing=True)
     ).scalar_one()
     if service.status == "cancelled":
-        return
+        return False
     if service.status != "confirmed" or service.starts_at is not None:
         raise HTTPException(status_code=409, detail="Only confirmed services that have not started can be cancelled.")
     payment = approved_refundable_payment(session, service)
     if expected_payment_id is not None and payment.id != expected_payment_id:
         raise HTTPException(409, "El pago seleccionado no corresponde al servicio.")
-    retained = (payment.amount * Decimal("0.10")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) if actor == "customer" else Decimal("0")
-    refunded = payment.amount - retained
+    provider = resolve_provider(payment.provider)
+    if payment.provider == SIMULATED_PROVIDER_NAME:
+        key = f"service:{service.id}:cancellation"
+    else:
+        prefix = f"service:{service.id}:cancellation:"
+        key = prefix + actor
+        if actor == "admin":
+            previous = session.scalar(select(Reembolso).where(Reembolso.payment_id == payment.id))
+            if previous is not None and previous.idempotency_key in {prefix + "customer", prefix + "provider"}:
+                key = previous.idempotency_key
+                actor = "customer" if key.endswith(":customer") else "provider"
+    refunded, retained = cancellation_amounts(payment.amount, actor, payment.provider)
     now = utc_now()
-    record_simulated_refund(session, service, payment, refunded, now)
-    mark_cancelled(service, actor, refunded, retained, now)
+    execute_refund(session, provider, payment, refunded, key=key, now=now, service_id=service_id,
+                   captured_payment_id=captured_id_for_refund(session, payment))
+    if service.status == "cancelled":
+        return False
+    mark_cancelled(service, actor, refunded, retained, now, simulated=payment.provider == SIMULATED_PROVIDER_NAME)
     session.flush()
+    return True
+
+
+def cancellation_amounts(amount: Decimal, actor: str, provider: str) -> tuple[Decimal, Decimal]:
+    precision = Decimal("1") if provider == "mercado_pago" else Decimal("0.0001")
+    retained = (amount * Decimal("0.10")).quantize(precision, rounding=ROUND_HALF_UP) if actor == "customer" else Decimal(0)
+    return amount - retained, retained
 
 
 def approved_refundable_payment(session: Session, service: Servicio) -> Pago:
@@ -44,32 +66,15 @@ def approved_refundable_payment(session: Session, service: Servicio) -> Pago:
     if len(payments) != 1:
         raise HTTPException(status_code=409, detail="A single approved payment is required for cancellation.")
     payment = payments[0]
-    if payment.provider != SIMULATED_PROVIDER_NAME or payment.currency != "CLP":
-        raise HTTPException(status_code=503, detail="Refunds are only available for simulated CLP payments.")
-    if session.scalar(select(Reembolso.id).where(Reembolso.payment_id == payment.id).limit(1)) is not None:
-        raise HTTPException(status_code=409, detail="This payment already has a refund.")
+    if payment.provider not in {SIMULATED_PROVIDER_NAME, "mercado_pago"} or payment.currency != "CLP":
+        raise HTTPException(status_code=503, detail="El proveedor del reembolso no está disponible.")
     return payment
 
 
-def record_simulated_refund(session: Session, service: Servicio, payment: Pago, amount: Decimal, now, *, claim_id: UUID | None = None) -> None:
-    key = f"service:{service.id}:cancellation" if claim_id is None else f"claim:{claim_id}:refund"
-    record_simulated_payment_refund(session, payment, amount, now, key=key, claim_id=claim_id)
-
-
-def record_simulated_payment_refund(session: Session, payment: Pago, amount: Decimal, now,
-                                    *, key: str, claim_id: UUID | None = None) -> None:
-    if amount <= 0:
-        return
-    session.add(Reembolso(
-        id=uuid4(), payment_id=payment.id, provider=SIMULATED_PROVIDER_NAME,
-        provider_refund_id=f"sim_{key}", idempotency_key=key, claim_id=claim_id,
-        amount=amount, currency="CLP", status="approved", confirmed_at=now,
-    ))
-
-
-def mark_cancelled(service: Servicio, actor: Literal["customer", "provider", "admin"], refunded: Decimal, retained: Decimal, now) -> None:
+def mark_cancelled(service: Servicio, actor: Literal["customer", "provider", "admin"], refunded: Decimal, retained: Decimal, now, *, simulated: bool = True) -> None:
     service.status = "cancelled"
     service.cancelled_at = now
     service.cancelled_by = actor
+    service.cancellation_simulated = simulated
     service.cancellation_refunded_amount = refunded
     service.cancellation_retained_amount = retained

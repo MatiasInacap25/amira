@@ -146,7 +146,7 @@ export type ServiceCancellation = {
   refundedAmount: number;
   retainedAmount: number;
   currency: "CLP";
-  simulated: true;
+  simulated: boolean;
 };
 
 // IVA breakdown of the service amount (CLP whole pesos). Commission fields are null for the customer.

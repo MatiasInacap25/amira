@@ -953,14 +953,13 @@ def test_verifier_rejected_evidence_is_persisted(pay, scenario, db, monkeypatch)
     assert db.query(Servicio).count() == 1
 
 
-@pytest.mark.parametrize("provider_name, expected_status, refunds", [
-    ("simulated", "refunded", 1),
-    ("mercado_pago", "approved", 0),
+@pytest.mark.parametrize(("provider_name", "fails"), [
+    ("simulated", False), ("mercado_pago", False), ("mercado_pago", True),
 ])
-def test_payment_rechecks_trip_capacity(pay, scenario, db, provider_name, expected_status, refunds):
-    from types import SimpleNamespace
+def test_payment_rechecks_trip_capacity(pay, scenario, db, monkeypatch, provider_name, fails):
+    import httpx
+    from amira_api.mercado_pago_provider import MercadoPagoProvider
     from amira_api.models import Reembolso
-    from amira_api.payment_routes import _payment_status
 
     Reembolso.__table__.create(db.get_bind(), checkfirst=True)
     trip = _published_trip(db, scenario)
@@ -972,22 +971,48 @@ def test_payment_rechecks_trip_capacity(pay, scenario, db, provider_name, expect
     payment = _pending_payment(pay, scenario, db)
     payment.provider = provider_name
     db.commit()
-    result = payment_service.confirm_payment(
-        db, SimpleNamespace(name=provider_name), payment_id=payment.id,
-        provider_payment_id=payment.provider_payment_id, status="approved", signature="",
-        now=utc_now(), verified=True,
-    )
-    assert result.status == expected_status
+    calls = []
+    def handler(request):
+        calls.append(request)
+        assert request.url.path == "/v1/payments/123/refunds"
+        if fails and len(calls) == 1:
+            raise httpx.ReadTimeout("timeout", request=request)
+        return httpx.Response(201, json={"id": 456, "payment_id": 123, "amount": 150000, "status": "approved"})
+
+    adapter = (SimulatedPaymentProvider(secret="fake", frontend_base_url=FRONTEND, app_env="test")
+               if provider_name == "simulated" else MercadoPagoProvider(
+                   access_token="fake", frontend_base_url=FRONTEND, test_seller_id="test",
+                   transport=httpx.MockTransport(handler)))
+    def confirm():
+        return payment_service.confirm_payment(
+            db, adapter, payment_id=payment.id, provider_payment_id=payment.provider_payment_id,
+            status="approved", signature="", now=utc_now(), verified=True,
+            provider_transaction_id="123" if provider_name == "mercado_pago" else None,
+        )
+
+    if fails:
+        from amira_api import payment_routes
+        from amira_api.admin.transactions import refund_payment
+        from amira_api.models import AdminAuditLog
+
+        AdminAuditLog.__table__.create(db.get_bind(), checkfirst=True)
+        with pytest.raises(HTTPException, match="No pudimos confirmar el reembolso"):
+            confirm()
+        assert payment.status == "approved"
+        assert db.query(Reembolso).one().status == "failed"
+        assert db.query(Servicio).count() == 0
+        monkeypatch.setattr(payment_routes, "get_payment_provider", lambda _: adapter)
+        refund_payment(db, payment.id, uuid4(), "Retry verified refund.", Settings(payment_provider="mercado_pago"))
+        assert calls[0].headers["X-Idempotency-Key"] == calls[1].headers["X-Idempotency-Key"]
+    else:
+        assert confirm().status == "refunded"
+    assert payment.status == "refunded"
     assert db.query(Servicio).count() == 0
     assert db.query(ParadaViaje).count() == 2
-    assert db.query(Reembolso).count() == refunds
-    if refunds:
-        refund = db.query(Reembolso).one()
-        assert (refund.payment_id, refund.amount, refund.status) == (payment.id, payment.amount, "approved")
-    else:
-        from amira_api.models import PaymentProviderTransaction
-        PaymentProviderTransaction.__table__.create(db.get_bind(), checkfirst=True)
-        assert _payment_status(db, result, None) == "review"
+    assert db.query(Reembolso).count() == 1
+    refund = db.query(Reembolso).one()
+    assert (refund.payment_id, refund.amount, refund.status) == (payment.id, payment.amount, "approved")
+    assert len(calls) == int(provider_name == "mercado_pago") + int(fails)
 
 
 def test_two_pending_joins_compete_for_the_last_space(pay, scenario, db, monkeypatch):

@@ -1,4 +1,4 @@
-"""Read-only financial records plus guarded entry points into the simulated money services."""
+"""Financial records plus guarded entry points into refunds and payouts."""
 
 from html import escape
 from uuid import UUID
@@ -8,6 +8,7 @@ from sqlalchemy import String, and_, case, cast, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from amira_api.admin.audit import append_audit
+from amira_api.admin.claim_service import require_reason
 from amira_api.admin.listing import ListFilters, contains
 from amira_api.admin.operations import _amounts, _name, _rows, breakdown, cancel_admin_service
 from amira_api.admin.people import _date_filter
@@ -16,7 +17,8 @@ from amira_api.models import (
     AdminAuditLog, Chat, Cotizacion, CuentaDesembolso, Desembolso, FormularioServicio, Pago,
     PaymentProviderTransaction, Perfil, Reclamo, Reembolso, Servicio, Usuario,
 )
-from amira_api.payment_provider import SIMULATED_PROVIDER_NAME
+from amira_api.payment_routes import refund_provider_resolver
+from amira_api.refund_service import execute_refund, trip_refund_key
 from amira_api.payment_service import APPROVED
 from amira_api.payout_service import RELEASED, _due_conditions, _payout_exists, commission_for, release_due_payouts
 from amira_api.payout_settlement import settlement_for_payout
@@ -33,7 +35,9 @@ def payments(session: Session, filters: ListFilters):
                Pago.provider.label("payment_provider"), Pago.provider_payment_id.label("external_id"), Pago.created_at,
                Pago.confirmed_at, Servicio.status.label("service_status"),
                exists().where(Desembolso.service_id == Servicio.id).correlate(Servicio).label("already_paid_out"),
-               exists().where(Reembolso.payment_id == Pago.id).correlate(Pago).label("already_refunded"))
+               exists().where(Reembolso.payment_id == Pago.id, Reembolso.status == "approved").correlate(Pago).label("already_refunded"),
+               exists().where(Reembolso.payment_id == Pago.id, Reembolso.status.in_(("pending", "failed")),
+                              Reembolso.claim_id.is_(None)).correlate(Pago).label("refund_retryable"))
         .join(Cotizacion, Cotizacion.id == Pago.quotation_id)
         .join(Chat, Chat.id == Cotizacion.chat_id).join(FormularioServicio, FormularioServicio.id == Chat.form_id)
         .join(Usuario, Usuario.id == FormularioServicio.customer_id).outerjoin(Perfil, Perfil.id == FormularioServicio.profile_id)
@@ -131,7 +135,7 @@ def detail(session: Session, kind: str, key: UUID, settings: Settings):
                        .where(PaymentProviderTransaction.payment_id == key)
                        .order_by(PaymentProviderTransaction.created_at.desc(), PaymentProviderTransaction.provider_transaction_id))
         result["transactions"] = [dict(entry, status=entry["status"] or APPROVED, amount=entry["amount"] if entry["amount"] is not None else result["amount"]) for entry in entries]
-        result["refunds"] = _rows(session, select(Reembolso.id, Reembolso.amount, Reembolso.status, Reembolso.created_at)
+        result["refunds"] = _rows(session, select(Reembolso.id, Reembolso.amount, Reembolso.status, Reembolso.failure_reason, Reembolso.created_at)
                                   .where(Reembolso.payment_id == key).order_by(Reembolso.created_at.desc()))
     return result
 
@@ -142,11 +146,24 @@ def refund_payment(session: Session, key: UUID, admin_id: UUID, reason: str | No
         raise HTTPException(404, "No se encontró el pago.")
     if payment.status != APPROVED:
         raise HTTPException(409, "Solo se puede reembolsar un pago aprobado.")
-    if payment.provider != SIMULATED_PROVIDER_NAME:
-        raise HTTPException(503, "Solo se pueden reembolsar pagos simulados.")
     service_id = session.scalar(select(Servicio.id).where(Servicio.accepted_quotation_id == payment.quotation_id))
     if service_id is None:
-        raise HTTPException(409, "El pago no tiene un servicio asociado.")
+        intent = session.scalar(select(Reembolso).where(
+            Reembolso.payment_id == key, Reembolso.idempotency_key == trip_refund_key(key),
+        ))
+        if intent is None or not intent.captured_payment_id:
+            raise HTTPException(409, "El pago no tiene un servicio asociado.")
+        reason = require_reason(reason)
+        provider = refund_provider_resolver(settings, require_simulator_env=True)(payment.provider)
+        execute_refund(session, provider, payment, intent.amount, key=intent.idempotency_key,
+                       captured_payment_id=intent.captured_payment_id, now=utc_now())
+        if payment.status == "refunded":
+            return
+        payment.status = "refunded"
+        append_audit(session, admin_user_id=admin_id, action="payment.refund", entity_type="payment",
+                     entity_id=key, reason=reason, after={"status": payment.status})
+        session.commit()
+        return
     cancel_admin_service(session, service_id, admin_id, reason, settings, expected_payment_id=key)
 
 

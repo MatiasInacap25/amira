@@ -34,6 +34,7 @@ from amira_api.service_views import (
     signed_delivery_photo,
 )
 from amira_api.settings import Settings, get_settings
+from amira_api.payment_routes import refund_provider_resolver
 from amira_api.service_cancellation import cancel_service
 from amira_api.models import (
     Cotizacion,
@@ -386,9 +387,9 @@ def give_customer_service_consent(
 
 
 @router.post("/services/{service_id}/cancel", response_model=ServiceDetail)
-def cancel_customer_service(service_id: UUID, current_user: CurrentUser, session: Database) -> ServiceDetail:
+def cancel_customer_service(service_id: UUID, current_user: CurrentUser, session: Database, settings: AppSettings) -> ServiceDetail:
     account_id = _customer_account_id(session, current_user)
     _lock_customer_service(session, account_id, service_id)
-    cancel_service(session, service_id, "customer")
+    cancel_service(session, service_id, "customer", resolve_provider=refund_provider_resolver(settings))
     session.commit()
     return _customer_service_detail(session, account_id, service_id)
