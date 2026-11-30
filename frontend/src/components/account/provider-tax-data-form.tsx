@@ -11,6 +11,7 @@ import { PROVIDER_PROFILE_QUERY_KEY } from "./provider-profile-form";
 type OwnerProps = { ownerId: string; isCompany: boolean };
 const taxQueryKey = (ownerId: string) => ["provider-tax-data", ownerId] as const;
 const headingId = "provider-tax-data-heading";
+const boletaHelpId = "provider-tax-boleta-help";
 const activityCode = "492300";
 const activityDescription = "Transporte de carga por carretera";
 
@@ -74,6 +75,7 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
   });
   const [location, setLocation] = useState({ regionCode: "", communeCode: data.tax_commune_code ?? "" });
   const [declared, setDeclared] = useState(data.declares_active_activities);
+  const [boletaDeclared, setBoletaDeclared] = useState(data.boleta_enabled_declared);
   const mutation = useMutation({
     mutationFn: async (input: ProviderTaxDataInput) => saveTaxData(await currentAccessToken(ownerId), input),
     gcTime: 0,
@@ -81,13 +83,14 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!declared || !location.communeCode || mutation.isPending) return;
+    if (!declared || !boletaDeclared || !location.communeCode || mutation.isPending) return;
     const { legal_name, ...fields } = draft;
     mutation.mutate({
       ...fields,
       ...(isCompany ? { legal_name } : {}),
       tax_commune_code: location.communeCode,
       declares_active_activities: true,
+      boleta_enabled_declared: true,
     }, {
       onSuccess: (saved) => {
         queryClient.setQueryData(taxQueryKey(ownerId), saved);
@@ -145,6 +148,21 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
           <input type="checkbox" checked={declared} onChange={(event) => setDeclared(event.target.checked)} required />
           <span>Declaro tener inicio de actividades vigente en el SII</span>
         </label>
+        <div className="provider-tax-declaration">
+          <label className="provider-profile-checkbox">
+            <input
+              type="checkbox"
+              checked={boletaDeclared}
+              onChange={(event) => setBoletaDeclared(event.target.checked)}
+              aria-describedby={boletaHelpId}
+              required
+            />
+            <span>Estoy habilitado para emitir boleta electrónica en el SII</span>
+          </label>
+          <p id={boletaHelpId} className="provider-tax-declaration-help">
+            Las boletas a tus clientes se emiten a tu nombre. Puedes usar el sistema gratuito del SII o un software autorizado.
+          </p>
+        </div>
       </fieldset>
       <div className="provider-profile-actions">
         <button className="button button-primary" type="submit" disabled={mutation.isPending || !location.communeCode}>

@@ -149,6 +149,7 @@ const server = createServer((request, response) => {
         legal_name: "Transportes Tributarios SpA", tax_id: "76111222-3", activity_code: "492300",
         activity_description: "TRANSPORTE_CARGA", tax_address: "Calle de prueba 10",
         tax_commune_code: "13101", commune_name: "Santiago", region_name: "Región Metropolitana", activity_start_date: "2021-06-01", declares_active_activities: true,
+        boleta_enabled_declared: true, boleta_enabled_declared_at: "2026-11-30T12:00:00Z",
       }, contract_acceptance: { version: "2026-11-29", accepted_at: "2026-11-29T15:30:00Z", ip: "203.0.113.9", current: true },
       counting_policy: { id: "pol-9", insurer: "Seguros Andes", policy_number: "POL-9", coverage_type: "carga", insured_amount: 50000000,
         valid_from: "2026-11-01", valid_to: "2027-11-01" } });

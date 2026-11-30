@@ -98,6 +98,7 @@ async function installMocks(page: Page, options: { role: Role; view?: Partial<Pa
       return route.fulfill({ headers: corsHeaders, json: {
         legal_name: null, tax_id: profileRut, activity_code: null, activity_description: null, tax_address: null,
         tax_commune_code: null, activity_start_date: null, declares_active_activities: false, status: null,
+        boleta_enabled_declared: false, boleta_enabled_declared_at: null,
         rejection_reason: null, reviewed_at: null,
       } });
     }

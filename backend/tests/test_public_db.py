@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from uuid import uuid4
@@ -238,6 +239,33 @@ def test_provider_tax_migration_keeps_tax_columns_private_and_existing_rows_unch
     assert not any(op == "execute" for op, _, _ in recorder.calls)
 
 
+def test_boleta_migration_adds_private_columns_without_backfilling_declarations():
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "20261130_0003_boleta_enablement.py"
+    spec = spec_from_file_location("boleta_enablement_migration", path)
+    migration = module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+    migration.op = recorder = AlembicOperationRecorder()
+    migration.upgrade()
+
+    columns = {args[1].name: args[1] for op, args, _ in recorder.calls if op == "add_column" and args[0] == "Perfil"}
+    flag, stamp = "Declara_Habilitacion_Boleta", "Fecha_Declaracion_Habilitacion_Boleta"
+    assert set(columns) == {flag, stamp}
+    assert not columns[flag].nullable and str(columns[flag].server_default.arg) == "false"
+    assert columns[stamp].nullable and columns[stamp].type.timezone
+    assert set(columns) <= set(Base.metadata.tables["Perfil"].columns.keys())
+    sql = "\n".join(args[0] for op, args, _ in recorder.calls if op == "execute")
+    assert 'ALTER TABLE public."Perfil" ENABLE ROW LEVEL SECURITY' in sql
+    assert all(f'REVOKE ALL PRIVILEGES ON TABLE public."Perfil" FROM {role}' in sql
+               for role in ("PUBLIC", "anon", "authenticated"))
+    assert "UPDATE " not in sql
+
+    recorder.calls.clear()
+    migration.downgrade()
+    assert {args[1] for op, args, _ in recorder.calls if op == "drop_column"} == {flag, stamp}
+    assert not any(op == "execute" for op, _, _ in recorder.calls)
+
+
 def test_provider_contract_insurance_migration_creates_private_insert_only_tables():
     path = Path(__file__).parents[1] / "alembic" / "versions" / "20261129_0001_provider_contract_insurance.py"
     spec = spec_from_file_location("provider_contract_insurance_migration", path)
@@ -303,6 +331,8 @@ def test_published_profile_appears_in_public_search_until_unpublished_or_left_in
                     kind="independent_driver",
                     role_id=profile_role.id,
                     tax_status="verified",
+                    boleta_enabled_declared=True,
+                    boleta_enabled_declared_at=datetime(2026, 11, 30, 12, tzinfo=timezone.utc),
                 ),
                 TipoServicio(id=service_type_id, name="Mudanza", slug="mudanza"),
             ])

@@ -125,6 +125,8 @@ def _accept(db: Session, profile: Perfil, version: str | None = None) -> None:
 
 def _ready_profile(api: Api, db: Session, profile: Perfil) -> None:
     profile.tax_status = "verified"
+    profile.boleta_enabled_declared = True
+    profile.boleta_enabled_declared_at = utc_now()
     db.commit()
     assert api.request("PUT", PROFILE, as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
 
