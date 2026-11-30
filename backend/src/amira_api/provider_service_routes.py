@@ -60,6 +60,8 @@ from amira_api.service_views import (
 )
 from amira_api.settings import Settings, get_settings
 from amira_api.service_cancellation import cancel_service
+from amira_api.payout_settlement import settlement_for_service
+from amira_api.payout_settlement_schemas import PayoutSettlementView
 from amira_api.tax_document_schemas import TaxDocumentView
 from amira_api.tax_document_service import BOLETA, COMMISSION_INVOICE, document_views
 
@@ -265,6 +267,21 @@ def get_provider_service_documents(service_id: UUID, current_user: CurrentUser, 
     if not viewer.is_owner:
         raise HTTPException(status_code=403, detail="Only the profile owner can read the documents of this service.")
     return document_views(session, service_id, (BOLETA, COMMISSION_INVOICE))
+
+
+@router.get("/services/{service_id}/settlement", response_model=PayoutSettlementView)
+def get_provider_service_settlement(service_id: UUID, current_user: CurrentUser, session: Database) -> PayoutSettlementView:
+    viewer = _provider_viewer(session, current_user)
+    # Same rule as the documents: invisible is 404, an employed driver is 403 (money data).
+    visible = session.execute(select(Servicio.id).where(Servicio.id == service_id, *viewer.visibility())).first()
+    if visible is None:
+        raise HTTPException(status_code=404, detail="Service not found.")
+    if not viewer.is_owner:
+        raise HTTPException(status_code=403, detail="Only the profile owner can read the settlement of this service.")
+    settlement = settlement_for_service(session, service_id)
+    if settlement is None:
+        raise HTTPException(status_code=404, detail="Aún no se libera el pago de este servicio.")
+    return settlement
 
 
 @router.get("/services/{service_id}", response_model=ServiceDetail)

@@ -106,6 +106,8 @@ A completed service is released when the customer consented or its claim window 
 
 The platform keeps a commission on each payout. `PAYOUT_COMMISSION_PERCENT` (default `10`, an integer from `0` to `99`) sets it as a percent of the gross approved payment. The commission is `gross * percent / 100`, rounded half up to whole CLP, and the provider receives `gross - commission`. `Desembolso.Monto_Neto` stores that net amount; the gross stays in `Pago`, and no commission column exists.
 
+The payout settlement statement (rendición) is read from stored records only (`payout_settlement.py`): the approved payment and its boleta, the stored `factura_comision` invoice, and the payout with its masked account (`****1234`). It never recomputes the commission from `PAYOUT_COMMISSION_PERCENT`; `reconciled` is false when collected minus the invoice total differs from the transferred amount. `GET /api/provider/services/{service_id}/settlement` is owner-only (employed drivers get 403, an invisible service 404) and returns 404 while no payout is released. The admin payout receipt uses the same builder. It is an informational statement, not a tax document.
+
 When a real payout adapter is added, re-add the Render cron job to `render.yaml` under `services:`, after the web service. This is the block removed from the blueprint:
 
 ```yaml
