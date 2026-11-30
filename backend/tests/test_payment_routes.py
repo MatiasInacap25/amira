@@ -22,6 +22,7 @@ from amira_api.models import (
     FormularioServicio,
     ParadaViaje,
     Pago,
+    Reembolso,
     Servicio,
     Vehiculo,
     Viaje,
@@ -691,13 +692,18 @@ def _published_trip(db: Session, scenario: Scenario) -> Viaje:
     return trip
 
 
-def test_approved_join_request_is_linked_to_its_trip_with_its_own_stops(pay, scenario, db: Session):
+@pytest.mark.parametrize("legacy", [False, True], ids=["with-capacity", "legacy"])
+def test_approved_join_request_is_linked_to_its_trip_with_its_own_stops(pay, scenario, db: Session, legacy):
     trip = _published_trip(db, scenario)
+    Reembolso.__table__.create(db.get_bind(), checkfirst=True)
+    if legacy:
+        trip.total_weight = trip.total_volume = None
     vehicle = db.query(Vehiculo).one()
     form = db.get(FormularioServicio, scenario.chat_a.form_id)
     form.requested_trip_id = trip.id
     form.origin = "Calle Retiro 5"
-    form.estimated_weight, form.estimated_volume = 10, 1
+    if not legacy:
+        form.estimated_weight, form.estimated_volume = 10, 1
     form.destination = "Calle Entrega 9"
     db.commit()
     started = _start(pay, _quote(pay, scenario)).json()
@@ -705,6 +711,8 @@ def test_approved_join_request_is_linked_to_its_trip_with_its_own_stops(pay, sce
     response = _complete(pay, started["paymentId"], _token(started["checkoutUrl"]), approve=True)
 
     assert response.status_code == 200, response.text
+    assert response.json()["status"] == "approved"
+    assert db.query(Reembolso).count() == 0
     service = db.query(Servicio).one()
     assert service.trip_id == trip.id
     assert service.vehicle_id == vehicle.id

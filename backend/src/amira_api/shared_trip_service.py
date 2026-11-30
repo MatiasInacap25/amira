@@ -51,7 +51,8 @@ def require_trip_capacity(session: Session, trip_id: UUID, weight: Decimal | Non
         select(*remaining).select_from(Viaje).outerjoin(loads, loads.c.trip_id == Viaje.id).where(Viaje.id == trip_id)
     ).one()
     if available_weight is None or available_volume is None:
-        raise SharedTripCapacityConflict("Este viaje compartido no tiene capacidad registrada.")
+        # Trips published before capacity snapshots keep their original join behavior.
+        return
     if weight is None or volume is None or weight <= 0 or volume <= 0 or weight > available_weight or volume > available_volume:
         raise SharedTripCapacityConflict(
             f"La carga no cabe en el viaje compartido. Quedan {available_weight.normalize():f} kg y "

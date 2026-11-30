@@ -461,8 +461,11 @@ def _join_body(scenario: Scenario, trip: Viaje, **overrides) -> dict:
     return body
 
 
-def test_join_accepted_for_an_open_trip(api, scenario: Scenario, db: Session):
+@pytest.mark.parametrize("legacy", [False, True], ids=["with-capacity", "legacy"])
+def test_join_accepted_for_an_open_trip(api, scenario: Scenario, db: Session, legacy):
     trip = _trip(db, profile=scenario.company, vehicle=scenario.vehicle, driver=scenario.driver)
+    if legacy:
+        trip.total_weight = trip.total_volume = None
     db.commit()
 
     response = api("POST", "/api/service-requests", as_auth_id=CUSTOMER_AUTH, json=_join_body(scenario, trip))
@@ -728,3 +731,17 @@ def test_public_shared_route_detail_shows_capacity(api, scenario, db):
     trip.accepts_requests = False
     db.commit()
     assert api("GET", f"/api/shared-routes/{trip.id}", as_auth_id=CUSTOMER_AUTH).status_code == 404
+
+
+
+def test_public_listing_keeps_an_open_legacy_trip_with_unknown_capacity(api, scenario, db):
+    trip = _trip(db, profile=scenario.company, vehicle=scenario.vehicle, driver=scenario.driver)
+    trip.total_weight = trip.total_volume = None
+    db.commit()
+
+    response = api("GET", "/api/shared-routes", as_auth_id=CUSTOMER_AUTH)
+
+    assert response.status_code == 200, response.text
+    item = next(item for item in response.json()["items"] if item["tripId"] == str(trip.id))
+    for field in ("totalWeight", "totalVolume", "remainingWeight", "remainingVolume"):
+        assert item[field] is None
