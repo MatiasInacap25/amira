@@ -265,17 +265,17 @@ def create_service_request(
                 "type": "value_error",
             }],
         )
-    if payload.accepts_sharing or payload.requested_trip_id is not None:
-        errors = [
-            {"loc": ["body", field], "msg": message, "type": "value_error"}
-            for field, value, message in (
-                ("estimatedWeight", payload.estimated_weight, "Ingresa un peso estimado mayor que cero (kg)."),
-                ("estimatedVolume", payload.estimated_volume, "Ingresa un volumen estimado mayor que cero (m³)."),
-            )
-            if value is None or value <= 0
-        ]
-        if errors:
-            raise HTTPException(422, errors)
+    errors = []
+    if not payload.estimated_weight:
+        errors.append(("estimatedWeight", "Ingresa un peso estimado mayor que cero (kg)."))
+    if payload.package_count is None:
+        errors.append(("packageCount", "Ingresa el número de bultos (al menos uno)."))
+    if (payload.accepts_sharing or payload.requested_trip_id is not None) and not payload.estimated_volume:
+        errors.append(("estimatedVolume", "Ingresa un volumen estimado mayor que cero (m³)."))
+    if errors:
+        raise HTTPException(422, [
+            {"loc": ["body", field], "msg": message, "type": "value_error"} for field, message in errors
+        ])
 
     if payload.requested_trip_id is not None:
         trip = session.execute(
@@ -303,6 +303,7 @@ def create_service_request(
         origin_commune_code=payload.origin_commune_code,
         destination_commune_code=payload.destination_commune_code,
         estimated_weight=payload.estimated_weight,
+        package_count=payload.package_count,
         estimated_volume=payload.estimated_volume,
         requested_at=payload.requested_at,
         status="pending",

@@ -17,7 +17,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import Response, APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.orm import Session
@@ -66,6 +66,8 @@ from amira_api.payout_settlement import settlement_for_service
 from amira_api.payout_settlement_schemas import PayoutSettlementView
 from amira_api.tax_document_schemas import TaxDocumentView
 from amira_api.tax_document_service import BOLETA, COMMISSION_INVOICE, document_views
+
+from amira_api.waybill import WaybillConsent, WaybillView, read_waybill, require_waybill_signatures, sign_waybill, visible_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/provider", tags=["provider-services"])
@@ -259,6 +261,24 @@ def list_provider_services(
     )
 
 
+@router.get("/services/{service_id}/waybill", response_model=WaybillView)
+def get_provider_waybill(service_id: UUID, current_user: CurrentUser, session: Database, response: Response) -> WaybillView:
+    viewer = _provider_viewer(session, current_user)
+    service = visible_service(session, service_id, *viewer.visibility())
+    response.headers["Cache-Control"] = "no-store"
+    return read_waybill(session, service, "provider")
+
+
+@router.post("/services/{service_id}/waybill", response_model=WaybillView)
+def sign_provider_waybill(
+    service_id: UUID, consent: WaybillConsent, current_user: CurrentUser, session: Database, response: Response,
+) -> WaybillView:
+    viewer = _provider_viewer(session, current_user)
+    service = visible_service(session, service_id, *viewer.visibility(), lock=True)
+    response.headers["Cache-Control"] = "no-store"
+    return sign_waybill(session, service, "provider", viewer.user_id, consent)
+
+
 @router.get("/services/{service_id}/documents", response_model=list[TaxDocumentView])
 def get_provider_service_documents(service_id: UUID, current_user: CurrentUser, session: Database) -> list[TaxDocumentView]:
     viewer = _provider_viewer(session, current_user)
@@ -403,6 +423,8 @@ def start_provider_service(
     ).first()
     if unverified_assignment is not None:
         raise HTTPException(status_code=409, detail="Every assigned driver must be verified before starting.")
+
+    require_waybill_signatures(session, service_id)
 
     # The status change and the first location share this transaction: a started service always has a position.
     now = utc_now()

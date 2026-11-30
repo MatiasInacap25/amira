@@ -1,0 +1,179 @@
+"""Private freight waybills; the service row is the lock for signing and starting."""
+
+from datetime import datetime
+from decimal import Decimal
+from hashlib import sha256
+import json
+from typing import Literal
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import ConfigDict, Field, StrictBool
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from amira_api.clock import as_utc, utc_now
+from amira_api.models import FormularioServicio, Servicio, ServiceWaybill, Usuario, ViajeVehiculo
+from amira_api.provider_tax import provider_tax_identity
+from amira_api.public_schemas import PublicResponse
+
+Party = Literal["customer", "provider"]
+
+
+class WaybillPerson(PublicResponse):
+    name: str
+    rut: str | None
+    address: str | None
+
+
+class WaybillAssignment(PublicResponse):
+    driver: str | None
+    plate: str | None
+
+
+class WaybillContent(PublicResponse):
+    customer: WaybillPerson
+    carrier: WaybillPerson
+    consignee: WaybillPerson
+    description: str | None
+    weight_kg: Decimal | None
+    package_count: int | None
+    origin: str | None
+    destination: str | None
+    delivery_at: datetime | None
+    freight_price: Decimal | None
+    payer: str
+    issue_place: str | None
+    issued_at: datetime
+    assignments: list[WaybillAssignment]
+
+
+class WaybillSignature(PublicResponse):
+    user_id: UUID
+    role: Party
+    name: str
+    signed_at: datetime
+
+
+class WaybillView(PublicResponse):
+    number: str
+    content: WaybillContent
+    signatures: list[WaybillSignature]
+    can_sign: bool
+    revision: str
+
+
+class WaybillConsent(PublicResponse):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def visible_service(session: Session, service_id: UUID, *visibility, lock: bool = False) -> Servicio:
+    statement = select(Servicio).where(Servicio.id == service_id, *visibility)
+    service = session.scalar(statement.with_for_update() if lock else statement)
+    if service is None:
+        raise HTTPException(404, "No se encontró el servicio.")
+    # Assignments can change while the lock statement waits. Recheck on a fresh snapshot under the service lock.
+    if lock and session.scalar(select(Servicio.id).where(Servicio.id == service_id, *visibility)) is None:
+        raise HTTPException(404, "No se encontró el servicio.")
+    return service
+
+
+def _name(person: Usuario) -> str:
+    return f"{person.first_name} {person.last_name}"
+
+
+def _content(session: Session, service: Servicio) -> WaybillContent:
+    form, quote, carrier = service.form, service.accepted_quotation, service.provider_profile
+    origin, destination = quote.origin or form.origin, quote.destination or form.destination
+    delivery_at = (service.delivery_stop.estimated_at if service.delivery_stop else None) or service.service_at or form.requested_at
+    carrier_name, carrier_rut = provider_tax_identity(carrier)
+    customer_name, customer_rut = _name(service.customer), service.customer.national_id
+    assignments = [
+        WaybillAssignment(driver=_name(row.driver.user), plate=row.vehicle.plate)
+        for row in service.assignments
+    ]
+    if not assignments and service.trip_id is not None and service.vehicle_id is not None:
+        crew = session.get(ViajeVehiculo, (service.trip_id, service.vehicle_id))
+        if crew is not None:
+            assignments.append(WaybillAssignment(driver=_name(crew.driver.user), plate=crew.vehicle.plate))
+    if not assignments and (service.vehicle is not None or service.contracted_driver is not None):
+        assignments.append(WaybillAssignment(
+            driver=_name(service.contracted_driver.user) if service.contracted_driver else None,
+            plate=service.vehicle.plate if service.vehicle else None,
+        ))
+    return WaybillContent(
+        customer=WaybillPerson(name=customer_name, rut=customer_rut, address=origin),
+        carrier=WaybillPerson(name=carrier_name or carrier.name, rut=carrier_rut, address=carrier.tax_address),
+        consignee=WaybillPerson(name=customer_name, rut=customer_rut, address=destination),
+        description=form.description or service.description or quote.description,
+        weight_kg=form.estimated_weight if form.estimated_weight and form.estimated_weight > 0 else None,
+        package_count=form.package_count,
+        origin=origin, destination=destination,
+        delivery_at=as_utc(delivery_at) if delivery_at else None,
+        freight_price=service.amount if service.amount is not None else quote.amount,
+        payer="Pagado por el cargador a través de Amira",
+        issue_place=origin, issued_at=as_utc(service.created_at),
+        assignments=sorted(assignments, key=lambda row: (row.plate or "", row.driver or "")),
+    )
+
+
+def _can_sign(service: Servicio, party: Party | None, record: ServiceWaybill | None) -> bool:
+    if party is None or service.status != "confirmed" or service.accepted_quotation.status != "paid":
+        return False
+    return record is None or (record.customer_signature if party == "customer" else record.provider_signature) is None
+
+
+def _view(session: Session, service: Servicio, party: Party | None, record: ServiceWaybill | None) -> WaybillView:
+    content = WaybillContent.model_validate(record.snapshot) if record else _content(session, service)
+    payload = json.dumps(content.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    signatures = [signature for signature in (record.customer_signature, record.provider_signature) if signature] if record else []
+    return WaybillView(
+        number=f"CP-{service.id}", content=content, revision=sha256(payload.encode()).hexdigest(),
+        signatures=signatures, can_sign=_can_sign(service, party, record),
+    )
+
+
+def read_waybill(session: Session, service: Servicio, party: Party | None = None) -> WaybillView:
+    return _view(session, service, party, session.get(ServiceWaybill, service.id))
+
+
+def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUID, consent: WaybillConsent) -> WaybillView:
+    # The caller acquired the same service lock used by start and assignment changes.
+    if not consent.confirm:
+        raise HTTPException(422, "Confirma que firmas la carta de porte.")
+    record = session.get(ServiceWaybill, service.id)
+    view = _view(session, service, party, record)
+    if any(signature.role == party for signature in view.signatures):
+        return view
+    if not view.can_sign:
+        raise HTTPException(409, "Solo se puede firmar la carta de porte de un servicio confirmado y pagado.")
+    if consent.revision != view.revision:
+        raise HTTPException(409, "La carta de porte cambió. Revísala antes de firmar.")
+
+    if record is None:
+        record = ServiceWaybill(service_id=service.id, snapshot=view.content.model_dump(mode="json"))
+        session.add(record)
+    signer = session.get(Usuario, user_id)
+    signature = WaybillSignature(user_id=user_id, role=party, name=_name(signer), signed_at=utc_now()).model_dump(mode="json")
+    if party == "customer":
+        record.customer_signature = signature
+    else:
+        record.provider_signature = signature
+    updated = _view(session, service, party, record)
+    session.commit()
+    return updated
+
+
+def require_waybill_signatures(session: Session, service_id: UUID) -> None:
+    form = session.execute(
+        select(FormularioServicio.estimated_weight, FormularioServicio.package_count)
+        .join(Servicio, Servicio.form_id == FormularioServicio.id)
+        .where(Servicio.id == service_id)
+    ).one()
+    if not form.estimated_weight or form.package_count is None:
+        return  # Legacy services remain startable.
+    record = session.get(ServiceWaybill, service_id)
+    if record is None or not record.customer_signature or not record.provider_signature:
+        raise HTTPException(409, "Falta firmar la carta de porte.")

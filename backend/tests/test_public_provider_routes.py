@@ -1,5 +1,7 @@
 ﻿from __future__ import annotations
 
+from decimal import Decimal
+
 import asyncio
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -398,6 +400,7 @@ def test_quote_request_uses_server_account_actor_and_creates_only_request():
         "destination": "Valparaíso", "originCommuneCode": "13101", "destinationCommuneCode": "05101",
         "requestedAt": "2026-11-08T10:00:00-03:00",
         "estimatedWeight": "250.50",
+        "packageCount": 3,
         "estimatedVolume": "2.125",
         "description": "Retiro de muebles.",
         "cargoMeasurements": "Sofá y dos cajas.",
@@ -427,6 +430,8 @@ def test_quote_request_uses_server_account_actor_and_creates_only_request():
 
 
 LEGACY_QUOTE_BODY = {
+    "estimatedWeight": 10,
+    "packageCount": 2,
     "profileId": str(PROFILE_ID),
     "serviceTypeId": str(SERVICE_TYPE_ID),
     "origin": "Santiago",
@@ -510,7 +515,7 @@ def test_quote_request_rejects_blank_street_address(field):
     assert not session.committed
 
 
-def test_quote_request_accepts_omitted_weight_volume_and_requested_at():
+def test_quote_request_accepts_omitted_volume_and_requested_at():
     session = FakeSession([
         FakeResult(row=(ACCOUNT_ID, "client")),
         FakeResult(scalar=SERVICE_TYPE_ID),
@@ -518,6 +523,7 @@ def test_quote_request_accepts_omitted_weight_volume_and_requested_at():
     ])
 
     response = run_request("POST", "/api/service-requests", session, json_body={
+        "estimatedWeight": 5, "packageCount": 1,
         "profileId": str(PROFILE_ID),
         "serviceTypeId": str(SERVICE_TYPE_ID),
         "origin": "Santiago",
@@ -526,7 +532,8 @@ def test_quote_request_accepts_omitted_weight_volume_and_requested_at():
 
     assert response.status_code == 201
     created = session.added[0]
-    assert created.estimated_weight is None
+    assert created.estimated_weight == Decimal(5)
+    assert created.package_count == 1
     assert created.estimated_volume is None
     assert created.requested_at is None
 
@@ -712,3 +719,31 @@ def test_quote_request_rejects_commune_codes_missing_from_the_catalog_without_pe
     assert session.added == []
     assert not session.committed
 
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("estimatedWeight", None), ("estimatedWeight", 0), ("estimatedWeight", -1),
+    ("packageCount", None), ("packageCount", 0), ("packageCount", 1.5), ("packageCount", True),
+])
+def test_every_quote_requires_positive_weight_and_integer_packages(field, value):
+    session = _quote_session()
+    body = LEGACY_QUOTE_BODY | {"estimatedWeight": "12.25", "packageCount": 2}
+    if value is None:
+        body.pop(field)
+    else:
+        body[field] = value
+    response = run_request("POST", "/api/service-requests", session, json_body=body)
+    assert response.status_code == 422
+    error = next(item for item in response.json()["detail"] if field in item["loc"])
+    assert ("peso" if field == "estimatedWeight" else "bultos") in error["msg"].lower()
+    assert not session.committed
+
+
+def test_regular_quote_stores_weight_and_packages_without_volume():
+    session = _quote_session()
+    response = run_request("POST", "/api/service-requests", session, json_body=(
+        LEGACY_QUOTE_BODY | {"estimatedWeight": "12.25", "packageCount": 2}
+    ))
+    assert response.status_code == 201
+    created = session.added[0]
+    assert (created.estimated_weight, created.package_count, created.estimated_volume) == (Decimal("12.25"), 2, None)

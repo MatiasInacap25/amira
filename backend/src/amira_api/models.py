@@ -346,6 +346,7 @@ class FormularioServicio(Base):
     __table_args__ = (
         CheckConstraint('"Peso_Estimado" IS NULL OR "Peso_Estimado" >= 0', name="ck_form_weight_nonnegative"),
         CheckConstraint('"Volumen_Estimado" IS NULL OR "Volumen_Estimado" >= 0', name="ck_form_volume_nonnegative"),
+        CheckConstraint('"Cantidad_Bultos" IS NULL OR "Cantidad_Bultos" >= 1', name="ck_form_package_count_positive"),
         CheckConstraint("\"Estado\" IN ('pending', 'accepted', 'rejected')", name="ck_form_status_allowed"),
     )
 
@@ -357,6 +358,7 @@ class FormularioServicio(Base):
     origin_commune_code: Mapped[str | None] = mapped_column("Codigo_Comuna_Origen", ForeignKey("Comunas.Codigo", ondelete="RESTRICT"), index=True)
     destination_commune_code: Mapped[str | None] = mapped_column("Codigo_Comuna_Destino", ForeignKey("Comunas.Codigo", ondelete="RESTRICT"), index=True)
     estimated_weight: Mapped[Decimal | None] = mapped_column("Peso_Estimado", Numeric(12, 2))
+    package_count: Mapped[int | None] = mapped_column("Cantidad_Bultos", Integer)
     estimated_volume: Mapped[Decimal | None] = mapped_column("Volumen_Estimado", Numeric(12, 3))
     requested_at: Mapped[datetime | None] = mapped_column("Fecha", DateTime(timezone=True))
     status: Mapped[str] = mapped_column("Estado", String(40), nullable=False)
@@ -576,6 +578,17 @@ class Servicio(Base):
     claims: Mapped[list[Reclamo]] = relationship(back_populates="service")
     payouts: Mapped[list[Desembolso]] = relationship(back_populates="service")
     assignments: Mapped[list[ServicioAsignacion]] = relationship(back_populates="service", cascade="all, delete-orphan")
+
+
+class ServiceWaybill(Base):
+    """Frozen content and at most one signature per contract party."""
+
+    __tablename__ = "Service_Waybill"
+
+    service_id: Mapped[UUID] = mapped_column("ID_Servicio", ForeignKey("Servicio.ID", ondelete="CASCADE"), primary_key=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column("Contenido", JSONB, nullable=False)
+    customer_signature: Mapped[dict[str, Any] | None] = mapped_column("Firma_Cargador", JSONB(none_as_null=True))
+    provider_signature: Mapped[dict[str, Any] | None] = mapped_column("Firma_Porteador", JSONB(none_as_null=True))
 
 
 class ServicioAsignacion(Base):

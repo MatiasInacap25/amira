@@ -524,6 +524,7 @@ test("verified client can submit a quote request with the current MFA access tok
   await page.getByLabel("Dirección de origen", { exact: true }).fill("Av. Matta 123");
   await page.getByLabel("Dirección de destino", { exact: true }).fill("Av. Brasil 1");
   await page.getByLabel("Peso estimado (kg)").fill("250.5");
+  await page.getByLabel("Número de bultos", { exact: true }).fill("2");
   await page.getByLabel("Detalles de la solicitud").fill("Retiro de muebles.");
   await page.getByRole("button", { name: "Enviar solicitud" }).click();
 
@@ -537,6 +538,7 @@ test("verified client can submit a quote request with the current MFA access tok
     origin: "Av. Matta 123",
     destination: "Av. Brasil 1",
     estimatedWeight: "250.5",
+    packageCount: 2,
     description: "Retiro de muebles.",
   });
   expect(sentRequest.body).not.toHaveProperty("customerId");

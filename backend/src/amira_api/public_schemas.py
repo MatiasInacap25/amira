@@ -138,6 +138,7 @@ class ServiceRequestCreate(BaseModel):
     destination: str = Field(min_length=1, max_length=300)
     requested_at: datetime | None = None
     estimated_weight: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    package_count: int | None = Field(default=None, strict=True, ge=1, le=2_147_483_647)
     estimated_volume: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=3)
     description: str | None = Field(default=None, max_length=4000)
     cargo_measurements: str | None = Field(default=None, max_length=2000)
@@ -153,6 +154,14 @@ class ServiceRequestCreate(BaseModel):
         except ValidationError:
             label = "El peso estimado (kg)" if info.field_name == "estimated_weight" else "El volumen estimado (m³)"
             raise PydanticCustomError("estimated_dimension_invalid", f"{label} debe ser un número válido no negativo.") from None
+
+    @field_validator("package_count", mode="wrap")
+    @classmethod
+    def package_count_must_be_positive(cls, value, handler: ValidatorFunctionWrapHandler):
+        try:
+            return handler(value)
+        except ValidationError:
+            raise PydanticCustomError("package_count_invalid", "Ingresa un número entero válido de bultos (al menos uno).") from None
 
     @field_validator("requested_at")
     @classmethod
