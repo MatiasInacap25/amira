@@ -132,7 +132,9 @@ function ProviderProfileFields({ isCompany, profile }: FieldsProps) {
   const catalogsUnavailable = locationsQuery.isError || serviceTypesQuery.isError;
   const formValues = { description, communeCode, serviceTypeIds, name, isCompany };
   const missing = formMissingItems(formValues);
-  if (profile.missing.includes("tax_verification")) missing.push("tax_verification");
+  for (const item of ["tax_verification", "contract", "insurance"] as const) {
+    if (profile.missing.includes(item)) missing.push(item);
+  }
   const checklist = missingProfileLabels(missing);
   const pendingAction = saveMutation.isPending || publishMutation.isPending || unpublishMutation.isPending;
   const publishDisabled = pendingAction || (!profile.published && missing.length > 0);

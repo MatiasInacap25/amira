@@ -15,10 +15,12 @@ from sqlalchemy.pool import StaticPool
 
 from amira_api.auth import AuthenticatedUser, get_current_user, get_verified_user
 from amira_api.clock import utc_now
+from amira_api.provider_contract import CURRENT_CONTRACT
+from amira_api.provider_insurance import chile_today
 from amira_api.db import get_db_session
 from amira_api.main import app
 from amira_api.settings import Settings, get_settings
-from amira_api.models import Base, Perfil, RolPerfil, RolUsuario, ServicioDisponible, TipoServicio, Usuario
+from amira_api.models import AceptacionContrato, Base, PolizaSeguro, Perfil, RolPerfil, RolUsuario, ServicioDisponible, TipoServicio, Usuario
 from chat_support import _register_btrim
 from driver_verification_support import verify_driver
 
@@ -38,7 +40,8 @@ SERVICE_FLATBED = UUID("9e1b6c42-0a7d-4f3e-8b51-000000000002")
 def db():
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", _register_btrim)
-    tables = ("Rol_Usuario", "Usuario", "Rol_Perfil", "Perfil", "Servicios_Disponibles", "Verificacion_Identidad")
+    tables = ("Rol_Usuario", "Usuario", "Rol_Perfil", "Perfil", "Servicios_Disponibles", "Verificacion_Identidad",
+              "Aceptacion_Contrato", "Poliza_Seguro")
     Base.metadata.create_all(engine, tables=[Base.metadata.tables[name] for name in tables])
     with engine.begin() as connection:
         connection.execute(text(
@@ -131,9 +134,23 @@ def _without(body: dict, *fields: str) -> dict:
     return {key: value for key, value in body.items() if key not in fields}
 
 
+def _comply(db, profile):
+    """The current contract accepted and an approved policy valid today: the two non-tax publishing requirements."""
+    if db.scalar(select(AceptacionContrato.id).where(AceptacionContrato.profile_id == profile.id)) is None:
+        db.add(AceptacionContrato(id=uuid4(), profile_id=profile.id, accepted_by_user_id=profile.owner_user_id,
+                                  contract_version=CURRENT_CONTRACT.version, accepted_at=utc_now()))
+        db.add(PolizaSeguro(
+            id=uuid4(), profile_id=profile.id, insurer="Seguros Andes", policy_number="POL-1", coverage_type="carga",
+            insured_amount=1_000_000, valid_from=chile_today() - timedelta(days=10),
+            valid_to=chile_today() + timedelta(days=200), pdf_storage_key="insurance-policies/x.pdf", status="approved",
+        ))
+    db.commit()
+
+
 def _verify_tax(db, profile):
     profile.tax_status = "verified"
     db.commit()
+    _comply(db, profile)
 
 
 def _save_and_publish_company(call, db, scenario):
@@ -166,7 +183,7 @@ def test_get_profile_returns_shape_and_every_missing_item_for_a_new_company(call
         "commune_code": None,
         "service_type_ids": [],
         "published": False,
-        "missing": ["description", "commune", "service_types", "tax_verification"],
+        "missing": ["description", "commune", "service_types", "tax_verification", "contract", "insurance"],
     }
 
 
@@ -180,7 +197,7 @@ def test_put_profile_saves_fields_and_replaces_service_rows(call, db, scenario):
 
     assert response.status_code == 200
     assert response.json()["service_type_ids"] == [str(SERVICE_MOVING), str(SERVICE_FLATBED)]
-    assert response.json()["missing"] == ["tax_verification"]
+    assert response.json()["missing"] == ["tax_verification", "contract", "insurance"]
     db.refresh(company)
     assert company.name == "Transportes Sur"
     assert company.description == "Fletes en Santiago"
@@ -368,7 +385,9 @@ def test_publish_reports_every_missing_item_in_order(call, db, scenario):
     response = call("POST", "/api/provider/profile/publish", as_auth_id=OWNER_AUTH)
 
     assert response.status_code == 422
-    assert response.json()["detail"]["missing"] == ["description", "commune", "service_types", "tax_verification"]
+    assert response.json()["detail"]["missing"] == [
+        "description", "commune", "service_types", "tax_verification", "contract", "insurance",
+    ]
     db.refresh(scenario["company"])
     assert scenario["company"].public_activated_at is None
 
@@ -722,6 +741,7 @@ def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, sce
 def test_publication_requires_verified_tax_but_does_not_unpublish_a_legacy_profile(call, db, scenario):
     company = scenario["company"]
     path = "/api/provider/profile/publish"
+    _comply(db, company)
     assert call("PUT", "/api/provider/profile", as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
     for status in (None, "pending", "rejected"):
         company.tax_status = status

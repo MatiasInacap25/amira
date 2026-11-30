@@ -581,3 +581,53 @@ test("catalog offers creation for service types but not for fixed roles", async 
   await expect(page.getByRole("cell", { name: "client", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Crear tipo de servicio" })).toHaveCount(0);
 });
+
+test("insurance policies are listed with their pending badge and can be approved", async ({ page, context }) => {
+  await login(context, true);
+  const decisions: string[] = [];
+  await page.route("**/api/admin/review/insurance-policies/pol-1/approve", async (route) => {
+    decisions.push(`approve ${JSON.stringify(route.request().postDataJSON())}`);
+    await route.fulfill({ status: 200, json: { status: "updated" } });
+  });
+  await page.goto("/admin/polizas");
+  await expect(page.getByRole("heading", { name: "Pólizas de seguro", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Pólizas de seguro/ }).last().getByLabel("1 pendientes")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "POL-pol-1", exact: true })).toBeVisible();
+
+  await page.goto("/admin/polizas?detail=pol-1");
+  const drawer = page.getByRole("dialog", { name: "POL-pol-1" });
+  await expect(drawer.getByTitle("Póliza PDF")).toBeVisible();
+  await drawer.getByRole("button", { name: "Aprobar" }).click();
+  await page.getByRole("dialog", { name: "Aprobar: POL-pol-1" }).getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => decisions).toEqual(["approve {}"]);
+});
+
+test("a policy rejection needs a reason and sends it", async ({ page, context }) => {
+  await login(context, true);
+  let sentReason: string | undefined;
+  await page.route("**/api/admin/review/insurance-policies/pol-1/reject", async (route) => {
+    sentReason = route.request().postDataJSON().reason;
+    await route.fulfill({ status: 200, json: { status: "updated" } });
+  });
+  await page.goto("/admin/polizas?detail=pol-1");
+  const drawer = page.getByRole("dialog", { name: "POL-pol-1" });
+  await drawer.getByRole("button", { name: "Rechazar" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Rechazar: POL-pol-1" });
+  await confirmation.getByRole("button", { name: "Confirmar" }).click();
+  expect(sentReason).toBeUndefined();
+  await confirmation.getByLabel("Motivo").fill("PDF ilegible");
+  await confirmation.getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => sentReason).toBe("PDF ilegible");
+});
+
+test("provider detail shows the accepted contract and the counting policy", async ({ page, context }) => {
+  await login(context, true);
+  await page.goto("/admin/proveedores?detail=provider-1");
+  const drawer = page.getByRole("dialog");
+  const contract = drawer.getByRole("region", { name: "Contrato aceptado" });
+  await expect(contract).toContainText("2026-11-29");
+  await expect(contract).toContainText("203.0.113.9");
+  const policy = drawer.getByRole("region", { name: "Póliza vigente" });
+  await expect(policy).toContainText("Seguros Andes");
+  await expect(policy).toContainText("POL-9");
+});

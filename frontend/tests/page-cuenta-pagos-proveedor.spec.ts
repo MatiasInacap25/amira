@@ -101,6 +101,15 @@ async function installMocks(page: Page, options: { role: Role; view?: Partial<Pa
         rejection_reason: null, reviewed_at: null,
       } });
     }
+    // This page also renders the contract and insurance sections; they are not under test here.
+    if (path === "/api/provider/profile/contract") {
+      return route.fulfill({ headers: corsHeaders, json: {
+        version: "2026-11-29", title: "Contrato", body: "Texto", notice: "Borrador", accepted: true, accepted_at: "2026-11-29T15:30:00Z",
+      } });
+    }
+    if (path === "/api/provider/profile/insurance-policies") {
+      return route.fulfill({ headers: corsHeaders, json: { policies: [], expires_in_days: null } });
+    }
     return route.fulfill({ headers: corsHeaders, json: {
       name: "Demo", kind: options.role === "company_owner" ? "company" : "independent_driver", description: null,
       commune_code: null, service_type_ids: [], published: false, missing: [],

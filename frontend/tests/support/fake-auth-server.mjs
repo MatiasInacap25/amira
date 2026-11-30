@@ -78,7 +78,7 @@ const server = createServer((request, response) => {
     if (!token) return send(response, 401, {});
     if (!adminTokens.has(token)) return send(response, 403, { detail: "Admin access required." });
     if (url.pathname === "/api/admin/me") return send(response, 200, { user_id: user.id, email: user.email });
-    if (url.pathname === "/api/admin/badges") return send(response, 200, { documentos: 2, reclamos: 1, "cuentas-bancarias": 0, desembolsos: 0 });
+    if (url.pathname === "/api/admin/badges") return send(response, 200, { documentos: 2, reclamos: 1, "cuentas-bancarias": 0, polizas: 1, desembolsos: 0 });
     if (url.pathname === "/api/admin/finance/summary") return send(response, 200, {
       collected: 80000, refunded: 0, net_collected: 80000, payout_due: 72000, payout_due_count: 1,
       payout_blocked_count: 0, payout_paid: 0, commission_gross: 8000, commission_net: 6723, commission_iva: 1277,
@@ -96,6 +96,15 @@ const server = createServer((request, response) => {
       app_env: "test", commission_percent: 10, claim_window_hours: 24, payment_adapter: "simulated", payout_adapter: "simulated",
       admins: [{ user_id: user.id, email: user.email }],
     });
+    if (url.pathname.startsWith("/api/admin/review/insurance-policies")) {
+      const item = (id, provider) => ({ id, provider, provider_id: "provider-1", insurer: "Seguros Andes", policy_number: `POL-${id}`,
+        coverage_type: "carga", insured_amount: 50000000, valid_from: "2026-11-01", valid_to: "2027-11-01", status: "pending",
+        rejection_reason: null, reviewed_at: null, created_at: "2026-11-28T12:00:00Z" });
+      const items = [item("pol-1", "Transportes Norte"), item("pol-2", "Fletes Sur")];
+      const id = url.pathname.split("/")[5];
+      return id ? send(response, 200, { ...items.find((entry) => entry.id === id), pdf_url: `${url.origin}/__policy.pdf` })
+        : send(response, 200, { items, total: 2, limit: 20, offset: 0 });
+    }
     if (url.pathname.startsWith("/api/admin/review/documents")) {
       const item = (id, name) => ({ id, driver: name, status: "in_review", document_type: "driver_record",
         created_at: "2026-11-23T12:00:00Z", annotations: [{ register: "Registro", fines: 1 }] });
@@ -140,7 +149,9 @@ const server = createServer((request, response) => {
         legal_name: "Transportes Tributarios SpA", tax_id: "76111222-3", activity_code: "492300",
         activity_description: "TRANSPORTE_CARGA", tax_address: "Calle de prueba 10",
         tax_commune_code: "13101", commune_name: "Santiago", region_name: "Región Metropolitana", activity_start_date: "2021-06-01", declares_active_activities: true,
-      } });
+      }, contract_acceptance: { version: "2026-11-29", accepted_at: "2026-11-29T15:30:00Z", ip: "203.0.113.9", current: true },
+      counting_policy: { id: "pol-9", insurer: "Seguros Andes", policy_number: "POL-9", coverage_type: "carga", insured_amount: 50000000,
+        valid_from: "2026-11-01", valid_to: "2027-11-01" } });
       const status = url.searchParams.get("tax_status");
       const items = [adminProvider, first, second].filter((row) => !status || row.tax_status === status);
       return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });

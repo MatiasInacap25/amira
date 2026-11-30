@@ -13,14 +13,16 @@ from amira_api.admin.deps import AdminUser
 from amira_api.admin.listing import ListFilters, listed
 from amira_api.db import get_db_session
 from amira_api.driver_verification_routes import get_driver_certificate_storage_resolver
+from amira_api.provider_compliance_routes import get_insurance_policy_storage_resolver
 from amira_api.evidence_storage import EvidenceStorage, get_evidence_storage_resolver
 from amira_api.settings import Settings, get_settings
 
 router = APIRouter(prefix="/review")
-Resource = Literal["documents", "bank-accounts", "claims", "ratings"]
+Resource = Literal["documents", "bank-accounts", "insurance-policies", "claims", "ratings"]
 Database = Annotated[Session, Depends(get_db_session)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 CertificateStorage = Annotated[Callable[[], EvidenceStorage], Depends(get_driver_certificate_storage_resolver)]
+PolicyStorage = Annotated[Callable[[], EvidenceStorage], Depends(get_insurance_policy_storage_resolver)]
 ServiceStorage = Annotated[Callable[[], EvidenceStorage], Depends(get_evidence_storage_resolver)]
 
 
@@ -44,9 +46,11 @@ def download_reviews(resource: Resource, session: Database, params: Annotated[Li
 
 @router.get("/{resource}/{record_id}")
 def item(resource: Resource, record_id: UUID, session: Database, settings: AppSettings,
-         certificate_storage: CertificateStorage, service_storage: ServiceStorage, response: Response):
+         certificate_storage: CertificateStorage, service_storage: ServiceStorage, policy_storage: PolicyStorage,
+         response: Response):
     response.headers["Cache-Control"] = "no-store"
-    return review.review_detail(session, resource, record_id, settings, certificate_storage, service_storage)
+    return review.review_detail(session, resource, record_id, settings, certificate_storage, service_storage,
+                                policy_storage)
 
 
 @router.post("/{resource}/{record_id}/{action}")

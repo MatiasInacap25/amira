@@ -13,6 +13,7 @@ from amira_api.driver_verification_routes import router as driver_verification_r
 from amira_api.fallback_routes import router as fallback_router
 from amira_api.invitation_routes import router as invitation_router
 from amira_api.location_routes import router as location_router
+from amira_api.provider_compliance_routes import router as provider_compliance_router
 from amira_api.provider_profile_routes import router as provider_profile_router
 from amira_api.provider_service_routes import router as provider_service_router
 from amira_api.provider_statement_routes import router as provider_statement_router
@@ -53,6 +54,7 @@ app.include_router(fallback_router)
 app.include_router(invitation_router)
 app.include_router(location_router)
 app.include_router(provider_profile_router)
+app.include_router(provider_compliance_router)
 app.include_router(provider_service_router)
 app.include_router(provider_statement_router)
 app.include_router(public_router)

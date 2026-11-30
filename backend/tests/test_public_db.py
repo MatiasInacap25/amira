@@ -82,7 +82,7 @@ def test_database_engine_forces_psycopg_tls_and_bounded_timeouts(monkeypatch) ->
 def test_rls_migrations_cover_all_tables_and_alembic_history() -> None:
     migration = load_public_migration()
 
-    assert len(Base.metadata.tables) == 37
+    assert len(Base.metadata.tables) == 39
     assert (
         (set(migration.PUBLIC_TABLES) - {"alembic_version"})
         | set(load_auth_migration().RLS_TABLES)
@@ -94,6 +94,7 @@ def test_rls_migrations_cover_all_tables_and_alembic_history() -> None:
         | set(load_terms_acceptance_migration().RLS_TABLES)
         | set(load_tax_documents_migration().RLS_TABLES)
         | set(load_admin_audit_migration().RLS_TABLES)
+        | set(load_contract_insurance_migration().RLS_TABLES)
     ) == set(Base.metadata.tables)
     assert "alembic_version" in migration.PUBLIC_TABLES
 
@@ -235,6 +236,30 @@ def test_provider_tax_migration_keeps_tax_columns_private_and_existing_rows_unch
     migration.downgrade()
     assert {args[1] for op, args, _ in recorder.calls if op == "drop_column"} == names
     assert not any(op == "execute" for op, _, _ in recorder.calls)
+
+
+def test_provider_contract_insurance_migration_creates_private_insert_only_tables():
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "20261129_0001_provider_contract_insurance.py"
+    spec = spec_from_file_location("provider_contract_insurance_migration", path)
+    migration = module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+    assert (migration.revision, migration.down_revision) == ("20261129_0001", "20261127_0001")
+    migration.op = recorder = AlembicOperationRecorder()
+    migration.upgrade()
+
+    created = [args[0] for op, args, _ in recorder.calls if op == "create_table"]
+    assert created == ["Aceptacion_Contrato", "Poliza_Seguro"]
+    assert set(created) <= set(Base.metadata.tables)
+    sql = "\n".join(args[0] for op, args, _ in recorder.calls if op == "execute")
+    for table in created:
+        assert f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY' in sql
+        assert all(f'REVOKE ALL PRIVILEGES ON TABLE public."{table}" FROM {role}' in sql
+                   for role in ("PUBLIC", "anon", "authenticated"))
+
+    recorder.calls.clear()
+    migration.downgrade()
+    assert [args[0] for op, args, _ in recorder.calls if op == "drop_table"] == ["Poliza_Seguro", "Aceptacion_Contrato"]
 
 
 def _public_search_ids(client: TestClient) -> list[str]:
@@ -402,6 +427,15 @@ def load_admin_audit_migration():
 def load_terms_acceptance_migration():
     migration_path = Path(__file__).parents[1] / "alembic" / "versions" / "20261123_0001_terms_acceptance.py"
     spec = spec_from_file_location("terms_acceptance_migration", migration_path)
+    migration = module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+    return migration
+
+
+def load_contract_insurance_migration():
+    migration_path = Path(__file__).parents[1] / "alembic" / "versions" / "20261129_0001_provider_contract_insurance.py"
+    spec = spec_from_file_location("provider_contract_insurance_migration", migration_path)
     migration = module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(migration)

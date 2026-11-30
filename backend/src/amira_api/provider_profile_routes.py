@@ -18,6 +18,8 @@ from amira_api.clock import as_utc, utc_now
 from amira_api.db import get_db_session
 from amira_api.driver_verification import is_driver_verified
 from amira_api.invitation_routes import _owned_provider
+from amira_api.provider_contract import accepted_acceptance
+from amira_api.provider_insurance import has_counting_policy
 from amira_api.moderation import require_unsuspended_provider
 from amira_api.models import Commune, Perfil, ServicioDisponible, TipoServicio
 from amira_api.provider_payout_account import payout_account_view, save_payout_account
@@ -43,6 +45,7 @@ SANTIAGO = ZoneInfo("America/Santiago")
 
 def _missing_items(
     session: Session, profile: Perfil, service_type_ids: list[UUID], *, require_tax_verification: bool = True,
+    require_compliance: bool = True,
 ) -> list[str]:
     missing: list[str] = []
     if not (profile.description or "").strip():
@@ -56,6 +59,11 @@ def _missing_items(
         missing.append("driver_verification")
     if require_tax_verification and profile.tax_status != "verified":
         missing.append("tax_verification")
+    # Contract and insurance gate new publication only; a published profile is never unpublished when they lapse.
+    if require_compliance and accepted_acceptance(session, profile.id) is None:
+        missing.append("contract")
+    if require_compliance and not has_counting_policy(session, profile.id):
+        missing.append("insurance")
     return missing
 
 
@@ -235,7 +243,7 @@ def update_provider_profile(
     )
     # Tax review gates new publication, not the continued visibility of already published providers.
     if profile.public_activated_at is not None and _missing_items(
-        session, profile, service_type_ids, require_tax_verification=False,
+        session, profile, service_type_ids, require_tax_verification=False, require_compliance=False,
     ):
         profile.public_activated_at = None
     session.commit()
