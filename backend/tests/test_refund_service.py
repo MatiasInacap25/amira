@@ -71,6 +71,7 @@ def test_mercado_pago_customer_cancellation_rounds_the_retention():
 @pytest.mark.parametrize(("site", "amount"), [
     ("customer", 9001), ("provider", 10001), ("admin_cancel", 10001),
     ("admin_refund", 10001), ("claim", 10001), ("admin_retry_customer", 9001),
+    ("admin_retry_rejected_customer", 9001),
 ])
 def test_mercado_pago_refund_sites(db, fleet, monkeypatch, site, amount):
     from uuid import uuid4
@@ -98,6 +99,8 @@ def test_mercado_pago_refund_sites(db, fleet, monkeypatch, site, amount):
         calls.append(request)
         assert request.url.path == "/v1/payments/123/refunds"
         assert json.loads(request.content) == {"amount": amount}
+        if site == "admin_retry_rejected_customer" and len(calls) == 1:
+            return httpx.Response(400, json={"cause": [{"code": 4040}]})
         if site == "admin_retry_customer" and len(calls) == 1:
             raise httpx.ReadTimeout("timeout", request=request)
         return httpx.Response(201, json={"id": 456, "payment_id": 123, "amount": amount, "status": "approved"})
@@ -119,21 +122,24 @@ def test_mercado_pago_refund_sites(db, fleet, monkeypatch, site, amount):
         db.commit()
         resolve_claim(db, claim.id, admin, "customer", reason, settings)
         assert claim.status == "resolved"
-    elif site == "admin_retry_customer":
+    elif site.startswith("admin_retry_"):
         with pytest.raises(HTTPException, match="No pudimos confirmar el reembolso"):
             cancel_service(db, service.id, "customer", resolve_provider=lambda _: adapter)
         assert service.status == "confirmed"
         refund_payment(db, payment.id, admin, reason, settings)
         assert service.cancelled_by == "customer"
-        assert calls[0].headers["X-Idempotency-Key"] == calls[1].headers["X-Idempotency-Key"]
+        same_key = calls[0].headers["X-Idempotency-Key"] == calls[1].headers["X-Idempotency-Key"]
+        assert same_key == (site == "admin_retry_customer")
+        if site == "admin_retry_rejected_customer":
+            assert db.scalar(select(Reembolso.amount).where(Reembolso.status == "rejected")) == 9001
     else:
         cancel_service(db, service.id, site, resolve_provider=lambda _: adapter)
         db.commit()
-    refund = db.query(Reembolso).one()
+    refund = db.query(Reembolso).filter_by(status="approved").one()
     assert (refund.amount, refund.provider_refund_id, refund.status) == (amount, "456", "approved")
     assert service.status == "cancelled"
     assert service.cancellation_retained_amount == 10001 - amount
-    assert len(calls) == (2 if site == "admin_retry_customer" else 1)
+    assert len(calls) == (2 if site.startswith("admin_retry_") else 1)
 
 
 @pytest.mark.parametrize(("case", "statuses"), [

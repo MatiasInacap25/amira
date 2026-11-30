@@ -34,20 +34,24 @@ def cancel_service(session: Session, service_id: UUID, actor: Literal["customer"
     key = f"service:{service.id}:cancellation"
     refunded, retained = cancellation_amounts(payment.amount, actor, payment.provider)
     if payment.provider != SIMULATED_PROVIDER_NAME:
+        statuses = ("failed", "pending", "rejected") if actor == "admin" else ("failed", "pending")
         previous = session.scalar(select(Reembolso).where(
-            Reembolso.payment_id == payment.id, Reembolso.status.in_(("failed", "pending")),
+            Reembolso.payment_id == payment.id, Reembolso.status.in_(statuses),
             Reembolso.idempotency_key.startswith(key + ":"),
-        ))
-        if previous is None:
-            key = f"{key}:{payment.id}:{refunded:.0f}"
-        else:
-            key = previous.idempotency_key.split(":attempt:")[0]
+        ).order_by(Reembolso.status == "rejected", Reembolso.created_at.desc(), Reembolso.id.desc()).limit(1))
+        if previous is not None:
+            previous_key = previous.idempotency_key.split(":attempt:")[0]
             refunded, retained = previous.amount, payment.amount - previous.amount
-            original = key.rsplit(":", 1)[-1]
+            original = previous_key.rsplit(":", 1)[-1]
             if original in {"customer", "provider", "admin"}:
                 actor = original
             elif retained > 0:
                 actor = "customer"
+        if previous is None or previous.status == "rejected":
+            # Reuse the amount, not the terminal provider attempt.
+            key = f"{key}:{payment.id}:{refunded:.0f}"
+        else:
+            key = previous_key
     now = utc_now()
     execute_refund(session, provider, payment, refunded, key=key, now=now, service_id=service_id,
                    captured_payment_id=captured_id_for_refund(session, payment))
