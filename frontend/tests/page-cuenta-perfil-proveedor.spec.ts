@@ -43,6 +43,8 @@ type TaxData = {
   declares_active_activities: boolean;
   boleta_enabled_declared: boolean;
   boleta_enabled_declared_at: string | null;
+  has_evidence: boolean;
+  evidence_uploaded_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
   rejection_reason: string | null;
   reviewed_at: string | null;
@@ -59,6 +61,8 @@ const verifiedTaxData: TaxData = {
   declares_active_activities: true,
   boleta_enabled_declared: true,
   boleta_enabled_declared_at: "2026-11-25T12:00:00Z",
+  has_evidence: false,
+  evidence_uploaded_at: null,
   status: "verified",
   rejection_reason: null,
   reviewed_at: "2026-11-26T12:00:00Z",
@@ -173,6 +177,8 @@ async function installProfileMocks(page: Page, options: MockOptions) {
     },
     taxBodies: [] as Array<Record<string, unknown>>,
     taxReads: 0,
+    evidenceCalls: [] as string[],
+    evidenceMultipart: null as string | null,
     contract: { ...currentContract, ...options.contract },
     acceptBodies: [] as Array<Record<string, unknown>>,
     policies: [...(options.policies ?? [approvedPolicy])],
@@ -223,6 +229,20 @@ async function installProfileMocks(page: Page, options: MockOptions) {
         state.taxData = { ...state.taxData, ...body, status: "pending", rejection_reason: null, reviewed_at: null };
       }
       return route.fulfill({ headers: corsHeaders, json: state.taxData });
+    }
+    if (path === "/api/provider/profile/tax-data/evidence/url" && method === "GET") {
+      state.evidenceCalls.push("view");
+      return route.fulfill({ headers: corsHeaders, json: { url: evidenceUrl, expires_in: 300 } });
+    }
+    if (path === "/api/provider/profile/tax-data/evidence" && (method === "POST" || method === "DELETE")) {
+      const attached = method === "POST";
+      state.evidenceCalls.push(attached ? "upload" : "delete");
+      if (attached) state.evidenceMultipart = request.postData();
+      state.taxData = {
+        ...state.taxData, has_evidence: attached, evidence_uploaded_at: attached ? "2026-11-30T12:00:00Z" : null,
+        status: "pending", rejection_reason: null, reviewed_at: null,
+      };
+      return route.fulfill({ status: attached ? 201 : 200, headers: corsHeaders, json: state.taxData });
     }
     if (path === "/api/provider/profile/contract") {
       return route.fulfill({ headers: corsHeaders, json: state.contract });
@@ -627,6 +647,8 @@ test("company driver does not see the provider form", async ({ page }) => {
   await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toHaveCount(0);
 });
 
+const evidenceUrl = "https://storage.example.test/boleta.pdf?token=test";
+
 const taxForm = (page: Page) => main(page).getByRole("region", { name: "Datos tributarios" });
 const taxSave = (page: Page) => taxForm(page).getByRole("button", { name: "Guardar datos tributarios" });
 
@@ -667,6 +689,34 @@ test("company owner submits tax data with legal name, read-only RUT and SII decl
     tax_address: "Avenida tributaria 40", tax_commune_code: "13101", activity_start_date: "2020-01-02",
     declares_active_activities: true, boleta_enabled_declared: true,
   }]);
+});
+
+test("provider uploads, views and removes optional boleta evidence", async ({ page }) => {
+  const state = await installProfileMocks(page, { role: "company_owner", profile: companyProfile });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+  const tax = taxForm(page);
+  const file = tax.getByLabel("Comprobante (opcional)", { exact: true });
+  await expect(file).toBeVisible();
+  await expect(file).toHaveAccessibleDescription("Por ejemplo, una captura del sistema de boleta electrónica del SII.");
+  await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toBeEnabled();
+  await file.setInputFiles({ name: "boleta.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await tax.getByRole("button", { name: "Subir comprobante" }).click();
+  await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toBeDisabled();
+  expect(state.evidenceMultipart).toContain('name="file"; filename="boleta.pdf"');
+
+  await tax.getByRole("button", { name: "Ver comprobante" }).click();
+  const link = tax.getByRole("link", { name: "Abrir comprobante" });
+  await expect(link).toHaveAttribute("href", evidenceUrl);
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await tax.getByRole("button", { name: "Quitar", exact: true }).click();
+  await expect(tax.getByRole("button", { name: "Ver comprobante" })).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  expect(state.evidenceCalls).toEqual(["upload", "view", "delete"]);
+  await expect(file).toHaveValue("");
+  await page.reload();
+  await expect(tax.getByRole("button", { name: "Quitar", exact: true })).toHaveCount(0);
 });
 
 test("legacy verified tax data shows the boleta item until the declaration is saved", async ({ page }) => {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { adminDate, adminRut } from "@/lib/admin/formatters";
+import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
 import { formatClp } from "@/lib/chat-quotations";
 import type { AdminResource, AdminRow } from "@/lib/admin/resources";
 import { adminDetailLayouts, liveLocationSection, type DetailField, type DetailSection } from "@/lib/admin/detail-layouts";
@@ -61,6 +62,11 @@ function linkHref(field: DetailField, row: AdminRow): string | undefined {
 }
 
 function FormattedValue({ value, field, row }: { value: unknown; field: DetailField; row: AdminRow }) {
+  if (field.format === "taxEvidence") {
+    if (value !== true) return <>Sin comprobante</>;
+    const href = signedTaxEvidenceHref(row.evidence_url);
+    return href ? <a className="underline" href={href} target="_blank" rel="noopener noreferrer">Ver</a> : <>Enlace no disponible</>;
+  }
   if (value == null || value === "") return <>—</>;
   if (field.format === "location") {
     const names = [row.commune_name, row.region_name].filter((part): part is string => typeof part === "string" && Boolean(part));

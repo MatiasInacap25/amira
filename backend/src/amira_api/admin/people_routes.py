@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,8 @@ from amira_api.admin.csv_export import EXPORT_LIMIT, export_csv
 from amira_api.admin.deps import AdminUser
 from amira_api.admin.listing import ListFilters, listed
 from amira_api.db import get_db_session
+from amira_api.evidence_storage import EvidenceStorageError, TaxEvidenceStorage
+from amira_api.settings import Settings, get_settings
 
 router = APIRouter(prefix="/people")
 Database = Annotated[Session, Depends(get_db_session)]
@@ -52,8 +54,20 @@ def download_people(resource: Resource, session: Database, params: Annotated[Lis
 
 
 @router.get("/{resource}/{record_id}")
-def person(resource: Resource, record_id: UUID, session: Database):
-    return people.detail(session, resource, record_id)
+def person(
+    resource: Resource, record_id: UUID, session: Database, response: Response,
+    resolve_tax_evidence: TaxEvidenceStorage, settings: Annotated[Settings, Depends(get_settings)],
+):
+    def sign_tax_evidence(key: str) -> str | None:
+        try:
+            return resolve_tax_evidence().create_signed_url(key, settings.tax_evidence_url_ttl_seconds)
+        except (EvidenceStorageError, HTTPException):
+            # Tax review stays available when an optional attachment cannot be opened.
+            return None
+
+    if resource == "providers":
+        response.headers["Cache-Control"] = "no-store"
+    return people.detail(session, resource, record_id, sign_tax_evidence=sign_tax_evidence)
 
 
 @router.post("/{resource}/{record_id}/{action}")

@@ -108,9 +108,16 @@ class ProviderTaxDataView(BaseModel):
     declares_active_activities: bool
     boleta_enabled_declared: bool
     boleta_enabled_declared_at: datetime | None
+    has_evidence: bool
+    evidence_uploaded_at: datetime | None
     status: TaxReviewStatus | None
     rejection_reason: str | None
     reviewed_at: datetime | None
+
+
+class TaxEvidenceUrl(BaseModel):
+    url: str
+    expires_in: int
 
 
 PAYOUT_BANKS = (

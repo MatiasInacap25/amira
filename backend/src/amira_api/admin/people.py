@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC
 from uuid import UUID
 
@@ -183,7 +184,9 @@ def _rows(session, query):
     return [dict(row) for row in session.execute(query).mappings()]
 
 
-def detail(session, entity: str, key: UUID):
+def detail(
+    session, entity: str, key: UUID, *, sign_tax_evidence: Callable[[str], str | None] | None = None,
+):
     source = QUERIES[entity](ListFilters()).subquery()
     row = session.execute(select(source).where(source.c.id == key)).mappings().one_or_none()
     if not row:
@@ -216,6 +219,8 @@ def detail(session, entity: str, key: UUID):
             ).mappings().one_or_none()
             if location is not None:
                 tax_data.update(location)
+        evidence_key = profile.tax_evidence_key
+        tax_data["evidence_url"] = sign_tax_evidence(evidence_key) if sign_tax_evidence and evidence_key else None
         result["tax_data"] = tax_data
         compliance = _compliance(session, key)
         result["contract_acceptance"], result["counting_policy"] = compliance["contract"], compliance["policy"]

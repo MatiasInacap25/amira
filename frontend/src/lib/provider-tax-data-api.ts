@@ -12,6 +12,8 @@ export type ProviderTaxData = {
   declares_active_activities: boolean;
   boleta_enabled_declared: boolean;
   boleta_enabled_declared_at: string | null;
+  has_evidence: boolean;
+  evidence_uploaded_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
   rejection_reason: string | null;
   reviewed_at: string | null;
@@ -29,11 +31,13 @@ export type ProviderTaxDataInput = {
 };
 
 const TAX_DATA_PATH = "/api/provider/profile/tax-data";
+const TAX_EVIDENCE_PATH = `${TAX_DATA_PATH}/evidence`;
+type TaxEvidenceUrl = { url: string; expires_in: number };
 class TaxDataRequestError extends Error {}
 
-async function taxDataRequest(token: string, init: RequestInit): Promise<ProviderTaxData> {
-  const response = await authenticatedApiFetch(TAX_DATA_PATH, token, process.env.NEXT_PUBLIC_API_URL, init);
-  if (response.ok) return response.json() as Promise<ProviderTaxData>;
+async function taxDataRequest<T>(token: string, path: string, init: RequestInit): Promise<T> {
+  const response = await authenticatedApiFetch(path, token, process.env.NEXT_PUBLIC_API_URL, init);
+  if (response.ok) return response.json() as Promise<T>;
   if (response.status === 401) throw new ProviderRequestAccessError("session");
   if (response.status === 403) throw new TaxDataRequestError("No tienes permiso para acceder a estos datos tributarios.");
   if (response.status === 422) {
@@ -43,19 +47,37 @@ async function taxDataRequest(token: string, init: RequestInit): Promise<Provide
       if (messages.length) throw new TaxDataRequestError(messages.join(" "));
     }
   }
+  if (path !== TAX_DATA_PATH && [404, 409, 413, 415, 502, 503].includes(response.status)) {
+    const body = await response.json().catch(() => null);
+    if (typeof body?.detail === "string") throw new TaxDataRequestError(body.detail);
+  }
   throw new TaxDataRequestError("No pudimos procesar tus datos tributarios. Inténtalo nuevamente.");
 }
 
 export function requestTaxData(token: string, signal: AbortSignal) {
-  return taxDataRequest(token, { signal, headers: { Accept: "application/json" } });
+  return taxDataRequest<ProviderTaxData>(token, TAX_DATA_PATH, { signal, headers: { Accept: "application/json" } });
 }
 
 export function saveTaxData(token: string, input: ProviderTaxDataInput) {
-  return taxDataRequest(token, {
+  return taxDataRequest<ProviderTaxData>(token, TAX_DATA_PATH, {
     method: "PUT",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export function uploadTaxEvidence(token: string, file: File) {
+  const body = new FormData();
+  body.set("file", file);
+  return taxDataRequest<ProviderTaxData>(token, TAX_EVIDENCE_PATH, { method: "POST", body });
+}
+
+export function removeTaxEvidence(token: string) {
+  return taxDataRequest<ProviderTaxData>(token, TAX_EVIDENCE_PATH, { method: "DELETE" });
+}
+
+export function requestTaxEvidenceUrl(token: string) {
+  return taxDataRequest<TaxEvidenceUrl>(token, `${TAX_EVIDENCE_PATH}/url`, {});
 }
 
 export function taxDataErrorMessage(error: unknown) {

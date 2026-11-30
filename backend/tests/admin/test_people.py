@@ -251,6 +251,48 @@ def test_reject_tax_data_requires_a_reason_without_writing_or_auditing(tax_admin
     assert db.scalars(select(AdminAuditLog)).first() is None
 
 
+def test_only_admin_detail_contains_signed_tax_evidence(tax_admin, db, fleet, monkeypatch):
+    from amira_api import evidence_storage
+    from amira_api.clock import utc_now
+    from pydantic import SecretStr
+    from test_provider_contract_insurance import FakePolicyStorage, SIGNED_BASE
+
+    client, settings = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    _tax_submission(profile)
+    db.commit()
+    target = f"{ADMIN_PROVIDER_PATH}/{profile.id}"
+    absent = client.get(target).json()["tax_data"]
+    assert absent["has_evidence"] is False and absent["evidence_url"] is None
+
+    key = f"tax-evidence/{profile.id}/evidence.pdf"
+    profile.tax_evidence_key = key
+    profile.tax_evidence_uploaded_at = utc_now()
+    db.commit()
+    storage = FakePolicyStorage()
+    monkeypatch.setattr(evidence_storage, "_supabase_storage", lambda *_: storage)
+    settings.supabase_url = "https://fake.example.test"
+    settings.supabase_service_role_key = SecretStr("fake")
+    settings.tax_evidence_bucket = "tax-evidence-test"
+    detail = client.get(target)
+    assert detail.status_code == 200
+    assert detail.headers["cache-control"] == "no-store"
+    tax_data = detail.json()["tax_data"]
+    assert tax_data["has_evidence"] is True
+    assert tax_data["evidence_url"] == f"{SIGNED_BASE}/{key}?token=signed"
+    assert list(tax_data).count("evidence_url") == 1 and "tax_evidence_key" not in tax_data
+    assert storage.signed == [(key, 300)]
+    rows = client.get(ADMIN_PROVIDER_PATH).json()["items"]
+    assert all("has_evidence" not in row and "evidence_url" not in row for row in rows)
+
+    settings.tax_evidence_bucket = None
+    unavailable = client.get(target).json()["tax_data"]
+    assert unavailable["has_evidence"] is True and unavailable["evidence_url"] is None
+    settings.admin_user_ids = set()
+    assert client.get(target).status_code == 403
+    assert storage.signed == [(key, 300)]
+
+
 def test_admin_cannot_approve_legacy_tax_data_without_boleta_declaration(tax_admin, db, fleet):
     client, _ = tax_admin
     profile = db.get(Perfil, fleet.service_a.profile_id)
@@ -282,7 +324,8 @@ def test_admin_cannot_approve_unsent_tax_data_and_non_admin_cannot_access_it(tax
 
 def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
     from amira_api.admin.listing import ListFilters
-    from amira_api.admin.people_routes import download_people, list_people, person
+    from amira_api.admin.people import detail
+    from amira_api.admin.people_routes import download_people, list_people
     from amira_api.models import Commune, Region, ServicioDisponible
 
     ServicioDisponible.__table__.create(db.get_bind())
@@ -296,7 +339,7 @@ def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
 
     page = list_people("providers", db, ListFilters())
     assert location(next(row for row in page["items"] if row["id"] == profile.id)) == (None, None, None)
-    assert location(person("providers", profile.id, db)) == (None, None, None)
+    assert location(detail(db, "providers", profile.id)) == (None, None, None)
 
     db.add(Region(code="13", name="Región Metropolitana", order=13))
     db.flush()
@@ -307,7 +350,7 @@ def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
     page = list_people("providers", db, ListFilters(region="13"))
     assert [row["id"] for row in page["items"]] == [profile.id]
     assert location(page["items"][0]) == ("13123", "Providencia", "Región Metropolitana")
-    assert location(person("providers", profile.id, db)) == location(page["items"][0])
+    assert location(detail(db, "providers", profile.id)) == location(page["items"][0])
     header = download_people("providers", db, ListFilters(region="13")).body.decode("utf-8-sig").splitlines()[0]
     assert header.endswith(",commune_code,tax_status")
     assert "commune_name" not in header and "region_name" not in header

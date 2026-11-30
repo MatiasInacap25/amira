@@ -715,7 +715,7 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
     assert company.boleta_enabled_declared is True
     assert declared_at == company.boleta_enabled_declared_at.isoformat() + "Z"
     assert created.json() == _tax_body(
-        boleta_enabled_declared_at=declared_at, tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+        boleta_enabled_declared_at=declared_at, has_evidence=False, evidence_uploaded_at=None, tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == created.json()
 
@@ -727,7 +727,7 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
         edited = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(tax_address="Otra 456"))
         assert edited.status_code == 200, edited.text
         assert edited.json() == _tax_body(
-            boleta_enabled_declared_at=declared_at, tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+            boleta_enabled_declared_at=declared_at, has_evidence=False, evidence_uploaded_at=None, tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
         )
         db.refresh(company)
         assert company.tax_address == "Otra 456"
@@ -759,6 +759,7 @@ def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, sce
     assert response.json()["boleta_enabled_declared_at"] is not None
     assert _without(response.json(), "boleta_enabled_declared_at") == _tax_body(
         legal_name="Dana Test", tax_id="11111111-1", status="pending", rejection_reason=None, reviewed_at=None,
+        has_evidence=False, evidence_uploaded_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["status"] is None
 
