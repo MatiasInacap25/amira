@@ -188,6 +188,10 @@ class Perfil(Base):
     boleta_enabled_declared_at: Mapped[datetime | None] = mapped_column(
         "Fecha_Declaracion_Habilitacion_Boleta", DateTime(timezone=True),
     )
+    tax_evidence_key: Mapped[str | None] = mapped_column("Clave_Comprobante_Boleta", String(512))
+    tax_evidence_uploaded_at: Mapped[datetime | None] = mapped_column(
+        "Fecha_Carga_Comprobante_Boleta", DateTime(timezone=True),
+    )
     tax_status: Mapped[str | None] = mapped_column("Estado_Tributario", String(20))
     tax_rejection_reason: Mapped[str | None] = mapped_column("Motivo_Rechazo_Tributario", String(500))
     tax_reviewed_at: Mapped[datetime | None] = mapped_column("Fecha_Revision_Tributaria", DateTime(timezone=True))
