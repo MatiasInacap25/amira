@@ -14,6 +14,7 @@ import { ServiceActions } from "@/components/marketplace/service-actions";
 import { ServiceAssignmentForm } from "@/components/marketplace/service-assignment-form";
 import { MarketplaceSkeleton, SERVICE_DETAIL_LAYOUT } from "@/components/marketplace/marketplace-skeleton";
 import { ServiceDetail } from "@/components/marketplace/service-detail";
+import { PayoutSettlement } from "@/components/marketplace/payout-settlement";
 import { ServiceDocuments } from "@/components/marketplace/service-documents";
 import { ServiceRating } from "@/components/marketplace/service-rating";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
@@ -33,6 +34,7 @@ import {
   requestProviderDeliveryPhoto,
   requestProviderServiceComplete,
   requestProviderServiceDocuments,
+  requestProviderServiceSettlement,
   requestProviderServiceDetail,
   requestProviderServiceLocationUpdate,
   requestProviderServiceStart,
@@ -42,6 +44,7 @@ import {
   type ServiceAssignmentOptions,
   type ServiceAssignmentUpdate,
   type ServiceDetail as ServiceDetailData,
+  type PayoutSettlement as PayoutSettlementData,
   type ServiceDocument,
   type ServiceLocation,
 } from "@/lib/marketplace-api";
@@ -241,6 +244,22 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
     enabled: Boolean(detail),
     retry: false,
   });
+  // The settlement exists only for the owner of a completed service; a 404 means the payout is not released yet.
+  const settlementQuery = useQuery({
+    queryKey: ["service-settlement", serviceId],
+    queryFn: async () => {
+      const response = await sendWithTokenRetry(
+        (accessToken) => requestProviderServiceSettlement(accessToken, serviceId),
+        readAccessToken,
+        refreshAccessToken,
+      );
+      if (response.status === 401) throw new CustomerSessionError();
+      if (response.status === 404) return null;
+      return parseServiceResponse<PayoutSettlementData>(response);
+    },
+    enabled: Boolean(provider && detail?.canManage && detail.status === "completed"),
+    retry: false,
+  });
   // Only the profile owner can manage assignments, and only before the service starts.
   const showAssignmentForm = Boolean(detail?.canManage && detail.status === "confirmed");
   // A same-day conflict answer is a successful request too, so only a saved result shows the notice.
@@ -342,6 +361,7 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
               {detail && (
                 <ServiceDetail
                   documents={<ServiceDocuments documents={documentsQuery.data} failed={documentsQuery.isError} loading={documentsQuery.isPending} />}
+                  settlement={settlementQuery.data ? <PayoutSettlement data={settlementQuery.data} /> : undefined}
                   cancellation={<ServiceCancellation service={detail} pending={cancelService.isPending} onCancel={() => cancelService.mutateAsync()} />}
                   actions={isProviderViewer ? (
                     <>

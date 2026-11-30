@@ -26,6 +26,8 @@ type ServiceDetailProps = {
   locationSharing?: ReactNode;
   // Documents slot: the simulated tax documents of the service, supplied by the container.
   documents?: ReactNode;
+  // Owner-only slot: the payout settlement once the payout is released. Omitted otherwise.
+  settlement?: ReactNode;
 };
 
 const NO_VALUE_LABEL = "No indicado";
@@ -36,7 +38,7 @@ function locationLabel(...parts: Array<string | null | undefined>) {
 }
 
 /** Body of a service. The viewer's role decides how the other party is labelled. */
-export function ServiceDetail({ service, actions, assignmentEditor, deliveryPhoto, customerResolution, serviceRating, sharedTrip, locationSharing, cancellation, documents }: ServiceDetailProps) {
+export function ServiceDetail({ service, actions, assignmentEditor, deliveryPhoto, customerResolution, serviceRating, sharedTrip, locationSharing, cancellation, documents, settlement }: ServiceDetailProps) {
   const counterpartLabel = service.viewerRole === "customer" ? "Prestador" : "Cliente";
   const breakdown = service.amountBreakdown ?? null;
   return (
@@ -142,6 +144,13 @@ export function ServiceDetail({ service, actions, assignmentEditor, deliveryPhot
         <h2 id="account-service-documents-title">Documentos</h2>
         {documents}
       </section>
+
+      {settlement && (
+        <section aria-labelledby="account-service-settlement-title" className="account-service-section">
+          <h2 id="account-service-settlement-title">Rendición del pago</h2>
+          {settlement}
+        </section>
+      )}
 
       {cancellation}
 

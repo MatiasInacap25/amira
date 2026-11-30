@@ -19,6 +19,7 @@ from amira_api.models import (
 from amira_api.payment_provider import SIMULATED_PROVIDER_NAME
 from amira_api.payment_service import APPROVED
 from amira_api.payout_service import RELEASED, _due_conditions, _payout_exists, commission_for, release_due_payouts
+from amira_api.payout_settlement import settlement_for_payout
 from amira_api.release_payouts import build_payout_provider
 from amira_api.service_views import open_claim_exists
 from amira_api.settings import Settings
@@ -163,15 +164,22 @@ def release_admin_payouts(session: Session, admin_id: UUID, settings: Settings):
 
 
 def payout_receipt(session: Session, key: UUID, settings: Settings) -> str:
-    row = detail(session, "payouts", key, settings)
-    gross, fee, net = int(row["amount"]), int(row["commission"]), int(row["net_amount"])
-    gross_net, gross_iva = split_iva(gross)
-    fee_net, fee_iva = split_iva(fee)
-    rows = (("Servicio", row["service_id"]), ("Transportista", row["provider"]), ("Total cobrado (CLP)", gross),
+    row = detail(session, "payouts", key, settings)  # 404 for an unknown or unreleased payout
+    statement = settlement_for_payout(session, session.get(Desembolso, key))
+    collected, transferred, invoice = statement.collected.amount, statement.transferred, statement.commission
+    # The commission comes from the stored invoice; without one (older payouts) it is the stored difference.
+    fee = invoice.total if invoice else collected - transferred.amount
+    gross_net, gross_iva = split_iva(collected)
+    fee_net, fee_iva = (invoice.net, invoice.iva) if invoice else split_iva(fee)
+    rows = (("Servicio", statement.service_id), ("Transportista", row["provider"]), ("Total cobrado (CLP)", collected),
             ("Neto del servicio", gross_net), ("IVA del servicio", gross_iva), ("Comisión bruta de Amira", fee),
-            ("Comisión neta", fee_net), ("IVA de la comisión", fee_iva), ("Neto pagado al transportista", net),
+            ("Comisión neta", fee_net), ("IVA de la comisión", fee_iva),
+            ("Factura de comisión", f"N° {invoice.folio}" if invoice else "Sin factura"),
+            ("Neto pagado al transportista", transferred.amount), ("Referencia de transferencia", transferred.reference),
+            ("Cuenta de destino", f"{transferred.bank or ''} {transferred.account_type or ''} {transferred.account_number_masked}".strip()),
+            ("Cuadra con lo cobrado", "Sí" if statement.reconciled else "No"),
             ("Confirmado el", row["confirmed_at"]))
     fields = "".join(f"<dt>{label}</dt><dd>{escape(str(value))}</dd>" for label, value in rows)
     return ('<!doctype html><html lang="es"><meta charset="utf-8"><title>Comprobante de desembolso</title>'
-            '<main><h1>Comprobante de desembolso</h1><p>Simulación · Valores en pesos chilenos</p>'
+            '<main><h1>Comprobante de desembolso</h1><p>Rendición · Simulación · Valores en pesos chilenos</p>'
             f"<dl>{fields}</dl></main></html>")
