@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { formatClp } from "@/lib/chat-quotations";
 import { formatServiceDateTime } from "@/lib/service-status";
 import type { ServiceDocument } from "@/lib/marketplace-api";
@@ -37,8 +37,8 @@ export function ServiceDocuments({ documents, failed, loading }: Props) {
   );
 }
 
-// Mounted only while open. Unmounting returns focus to the "Ver" button that opened it.
-function DocumentReceiptDialog({ item, onClose }: { item: ServiceDocument; onClose: () => void }) {
+// Mounted only while open. Unmounting returns focus to the button that opened it. Shared by every printable receipt.
+export function ReceiptDialog({ titleId, onClose, children }: { titleId: string; onClose: () => void; children: ReactNode }) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Print CSS hides the page only while this class is present, so other pages print normally.
@@ -83,7 +83,7 @@ function DocumentReceiptDialog({ item, onClose }: { item: ServiceDocument; onClo
   return (
     <div className="terms-dialog-backdrop" onClick={handleBackdropClick}>
       <div
-        aria-labelledby="service-document-title"
+        aria-labelledby={titleId}
         aria-modal="true"
         className="document-receipt"
         onKeyDown={handleKeyDown}
@@ -91,53 +91,61 @@ function DocumentReceiptDialog({ item, onClose }: { item: ServiceDocument; onClo
         role="dialog"
         tabIndex={-1}
       >
-        <p className="document-receipt-banner">DOCUMENTO SIMULADO · SIN VALIDEZ TRIBUTARIA</p>
-        <header className="document-receipt-header">
-          <h2 id="service-document-title">{documentTypeLabel(item.type)}</h2>
-          <p>Folio N° {item.folio}</p>
-        </header>
-        <dl className="document-receipt-parties">
-          <div>
-            <dt>Emisor</dt>
-            <dd>{item.issuerName}</dd>
-          </div>
-          <div>
-            <dt>RUT emisor</dt>
-            <dd>{item.issuerTaxId}</dd>
-          </div>
-          <div>
-            <dt>Receptor</dt>
-            <dd>{item.recipientName}</dd>
-          </div>
-          <div>
-            <dt>RUT receptor</dt>
-            <dd>{item.recipientTaxId ?? "No indicado"}</dd>
-          </div>
-          <div>
-            <dt>Fecha</dt>
-            <dd>{formatServiceDateTime(item.issuedAt)}</dd>
-          </div>
-        </dl>
-        <p className="document-receipt-concept">{documentConceptLabel(item.type)}</p>
-        <dl className="document-receipt-amounts">
-          <div>
-            <dt>Neto</dt>
-            <dd>{formatClp(item.net)}</dd>
-          </div>
-          <div>
-            <dt>IVA {IVA_RATE_PERCENT} %</dt>
-            <dd>{formatClp(item.iva)}</dd>
-          </div>
-          <div>
-            <dt>Total</dt>
-            <dd>{formatClp(item.total)}</dd>
-          </div>
-        </dl>
+        {children}
         <div className="document-receipt-actions">
           <button className="button button-secondary" onClick={onClose} type="button">Cerrar</button>
           <button className="button button-primary" onClick={() => window.print()} type="button">Imprimir</button>
         </div>
       </div>
     </div>
+  );
+}
+
+function DocumentReceiptDialog({ item, onClose }: { item: ServiceDocument; onClose: () => void }) {
+  return (
+    <ReceiptDialog onClose={onClose} titleId="service-document-title">
+      <p className="document-receipt-banner">DOCUMENTO SIMULADO · SIN VALIDEZ TRIBUTARIA</p>
+      <header className="document-receipt-header">
+        <h2 id="service-document-title">{documentTypeLabel(item.type)}</h2>
+        <p>Folio N° {item.folio}</p>
+      </header>
+      <dl className="document-receipt-parties">
+        <div>
+          <dt>Emisor</dt>
+          <dd>{item.issuerName}</dd>
+        </div>
+        <div>
+          <dt>RUT emisor</dt>
+          <dd>{item.issuerTaxId}</dd>
+        </div>
+        <div>
+          <dt>Receptor</dt>
+          <dd>{item.recipientName}</dd>
+        </div>
+        <div>
+          <dt>RUT receptor</dt>
+          <dd>{item.recipientTaxId ?? "No indicado"}</dd>
+        </div>
+        <div>
+          <dt>Fecha</dt>
+          <dd>{formatServiceDateTime(item.issuedAt)}</dd>
+        </div>
+      </dl>
+      <p className="document-receipt-concept">{documentConceptLabel(item.type)}</p>
+      <dl className="document-receipt-amounts">
+        <div>
+          <dt>Neto</dt>
+          <dd>{formatClp(item.net)}</dd>
+        </div>
+        <div>
+          <dt>IVA {IVA_RATE_PERCENT} %</dt>
+          <dd>{formatClp(item.iva)}</dd>
+        </div>
+        <div>
+          <dt>Total</dt>
+          <dd>{formatClp(item.total)}</dd>
+        </div>
+      </dl>
+    </ReceiptDialog>
   );
 }
