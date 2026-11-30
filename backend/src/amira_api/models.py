@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -909,3 +910,46 @@ class TaxDocument(Base):
     currency: Mapped[str] = mapped_column("Moneda", String(3), nullable=False)
     issued_at: Mapped[datetime] = mapped_column("Emitido_En", DateTime(timezone=True), nullable=False)
     simulated: Mapped[bool] = mapped_column("Simulado", Boolean, nullable=False, server_default=text("true"))
+
+
+class AceptacionContrato(Base):
+    """A provider owner's acceptance of one version of the mandate contract. Insert-only from the API."""
+
+    __tablename__ = "Aceptacion_Contrato"
+    __table_args__ = (UniqueConstraint("ID_Perfil", "Version_Contrato", name="uq_contract_acceptance_profile_version"),)
+
+    id: Mapped[UUID] = mapped_column("ID", Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    profile_id: Mapped[UUID] = mapped_column("ID_Perfil", ForeignKey("Perfil.ID", ondelete="RESTRICT"), nullable=False, index=True)
+    accepted_by_user_id: Mapped[UUID] = mapped_column("ID_Usuario", ForeignKey("Usuario.ID", ondelete="RESTRICT"), nullable=False)
+    contract_version: Mapped[str] = mapped_column("Version_Contrato", String(40), nullable=False)
+    accepted_at: Mapped[datetime] = mapped_column("Fecha_Aceptacion", DateTime(timezone=True), nullable=False, server_default=func.now())
+    ip: Mapped[str | None] = mapped_column("Direccion_IP", String(64))
+    user_agent: Mapped[str | None] = mapped_column("Navegador", String(512))
+
+
+class PolizaSeguro(Base):
+    """A provider's insurance policy. It counts toward publishing only when approved and inside its validity dates."""
+
+    __tablename__ = "Poliza_Seguro"
+    __table_args__ = (
+        CheckConstraint("\"Tipo_Cobertura\" IN ('responsabilidad_civil', 'carga')", name="ck_insurance_policy_coverage"),
+        CheckConstraint("\"Estado\" IN ('pending', 'approved', 'rejected')", name="ck_insurance_policy_status"),
+        CheckConstraint("\"Monto_Asegurado\" > 0", name="ck_insurance_policy_amount_positive"),
+        CheckConstraint("\"Vigencia_Hasta\" > \"Vigencia_Desde\"", name="ck_insurance_policy_dates"),
+        Index("ix_insurance_policy_profile_status", "ID_Perfil", "Estado"),
+    )
+
+    id: Mapped[UUID] = mapped_column("ID", Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    profile_id: Mapped[UUID] = mapped_column("ID_Perfil", ForeignKey("Perfil.ID", ondelete="RESTRICT"), nullable=False)
+    insurer: Mapped[str] = mapped_column("Aseguradora", String(120), nullable=False)
+    policy_number: Mapped[str] = mapped_column("Numero_Poliza", String(60), nullable=False)
+    coverage_type: Mapped[str] = mapped_column("Tipo_Cobertura", String(30), nullable=False)
+    insured_amount: Mapped[int] = mapped_column("Monto_Asegurado", BigInteger, nullable=False)
+    valid_from: Mapped[date] = mapped_column("Vigencia_Desde", Date, nullable=False)
+    valid_to: Mapped[date] = mapped_column("Vigencia_Hasta", Date, nullable=False)
+    pdf_storage_key: Mapped[str] = mapped_column("Clave_PDF", String(512), nullable=False)
+    status: Mapped[str] = mapped_column("Estado", String(20), nullable=False, server_default=text("'pending'"))
+    rejection_reason: Mapped[str | None] = mapped_column("Motivo_Rechazo", String(500))
+    reviewed_at: Mapped[datetime | None] = mapped_column("Fecha_Revision", DateTime(timezone=True))
+    reviewed_by: Mapped[UUID | None] = mapped_column("ID_Revisor_Admin", Uuid(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column("Fecha_Creacion", DateTime(timezone=True), nullable=False, server_default=func.now())

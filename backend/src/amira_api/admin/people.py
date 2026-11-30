@@ -10,11 +10,13 @@ from amira_api.admin.listing import ListFilters, contains
 from amira_api.clock import utc_now
 from amira_api.invitation_routes import _invitation_status
 from amira_api.models import (
-    Commune, Conductor, CuentaDesembolso, Desembolso, DriverInvitation, FormularioServicio, Pago, Perfil, Reclamo, Reembolso,
+    AceptacionContrato, Commune, Conductor, CuentaDesembolso, Desembolso, DriverInvitation, FormularioServicio, Pago, Perfil, Reclamo, Reembolso,
     Region, RolUsuario, Servicio, ServicioAsignacion, ServicioDisponible, TipoConductor, Usuario, Valoracion,
     Vehiculo, VerificacionIdentidad,
 )
 from amira_api.payment_service import APPROVED
+from amira_api.provider_contract import current_contract
+from amira_api.provider_insurance import chile_today, counting_policies
 from amira_api.provider_profile_routes import _missing_items, tax_data_view
 
 MODELS = {"customers": Usuario, "providers": Perfil, "drivers": Conductor, "invitations": DriverInvitation, "vehicles": Vehiculo}
@@ -215,6 +217,7 @@ def detail(session, entity: str, key: UUID):
             if location is not None:
                 tax_data.update(location)
         result["tax_data"] = tax_data
+        result["compliance"] = _compliance(session, key)
         result["recent_services"] = _rows(session, recent.where(Servicio.profile_id == key))
         result["driver_list"] = _rows(session, select(Conductor.id, _full_name().label("name"))
                                        .join(Usuario, Usuario.id == Conductor.user_id)
@@ -255,6 +258,24 @@ def _locked(session, entity: str, key: UUID):
     if entity == "drivers":
         return session.scalar(select(Usuario).where(Usuario.id == value.user_id).with_for_update())
     return value
+
+
+def _compliance(session: Session, profile_id: UUID) -> dict:
+    """Latest contract acceptance (with whether it is the current version) and the counting insurance policy."""
+    acceptance = session.scalars(select(AceptacionContrato).where(AceptacionContrato.profile_id == profile_id)
+                                 .order_by(AceptacionContrato.accepted_at.desc()).limit(1)).first()
+    policy = next(iter(counting_policies(session, profile_id, chile_today())), None)
+    return {
+        "contract": None if acceptance is None else {
+            "version": acceptance.contract_version, "accepted_at": acceptance.accepted_at, "ip": acceptance.ip,
+            "current": acceptance.contract_version == current_contract().version,
+        },
+        "policy": None if policy is None else {
+            "id": policy.id, "insurer": policy.insurer, "policy_number": policy.policy_number,
+            "coverage_type": policy.coverage_type, "insured_amount": policy.insured_amount,
+            "valid_from": policy.valid_from, "valid_to": policy.valid_to,
+        },
+    }
 
 
 def moderate(session: Session, admin_id: UUID, entity: str, key: UUID, action: str, reason: str | None, edit: dict | None = None):

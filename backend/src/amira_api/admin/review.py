@@ -14,7 +14,7 @@ from amira_api.admin.people import _date_filter
 from amira_api.clock import utc_now
 from amira_api.driver_verification_review import ReviewRefused, approve_certificate, reject_certificate
 from amira_api.evidence_storage import EvidenceStorage, EvidenceStorageError
-from amira_api.models import Conductor, Cotizacion, CuentaDesembolso, Desembolso, Pago, Perfil, Reclamo, Servicio, Usuario, Valoracion, VerificacionIdentidad
+from amira_api.models import Conductor, Cotizacion, CuentaDesembolso, Desembolso, Pago, Perfil, PolizaSeguro, Reclamo, Servicio, Usuario, Valoracion, VerificacionIdentidad
 from amira_api.settings import Settings
 
 MISMATCH = "El RUT del titular no coincide con el del proveedor"
@@ -76,6 +76,20 @@ def bank_accounts(session: Session, filters: ListFilters):
     return _status_and_date(query, row.registration_status, row.created_at, filters)
 
 
+def insurance_policies(session: Session, filters: ListFilters):
+    row = PolizaSeguro
+    query = (
+        select(row.id, Perfil.name.label("provider"), Perfil.id.label("provider_id"), row.insurer, row.policy_number,
+               row.coverage_type, row.insured_amount, row.valid_from, row.valid_to, row.status, row.rejection_reason,
+               row.reviewed_at, row.created_at)
+        .join(Perfil, Perfil.id == row.profile_id)
+        .where(contains(filters.q, Perfil.name, row.insurer, row.policy_number))
+    )
+    if filters.provider:
+        query = query.where(row.profile_id == filters.provider)
+    return _status_and_date(query, row.status, row.created_at, filters)
+
+
 def claims(session: Session, filters: ListFilters):
     now = utc_now()
     last = func.coalesce(Reclamo.resolved_at, now)
@@ -115,7 +129,8 @@ def ratings(session: Session, filters: ListFilters):
     return _date_filter(query, Valoracion.created_at, filters)
 
 
-QUERIES = {"documents": documents, "bank-accounts": bank_accounts, "claims": claims, "ratings": ratings}
+QUERIES = {"documents": documents, "bank-accounts": bank_accounts, "insurance-policies": insurance_policies,
+           "claims": claims, "ratings": ratings}
 
 
 def _signed_url(resolve: Callable[[], EvidenceStorage], key: str | None, ttl: int):
@@ -128,7 +143,8 @@ def _signed_url(resolve: Callable[[], EvidenceStorage], key: str | None, ttl: in
 
 
 def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
-                  certificate_storage: Callable[[], EvidenceStorage], service_storage: Callable[[], EvidenceStorage]):
+                  certificate_storage: Callable[[], EvidenceStorage], service_storage: Callable[[], EvidenceStorage],
+                  policy_storage: Callable[[], EvidenceStorage] | None = None):
     rows = QUERIES[kind](session, ListFilters()).subquery()
     row = session.execute(select(rows).where(rows.c.id == key)).mappings().one_or_none()
     if row is None:
@@ -138,6 +154,9 @@ def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
         doc = session.get(VerificacionIdentidad, key)
         result.update(annotations=doc.annotations, review_reason=doc.rejection_reason,
                       pdf_url=_signed_url(certificate_storage, doc.pdf_storage_key, settings.driver_certificate_url_ttl_seconds))
+    if kind == "insurance-policies" and policy_storage is not None:
+        policy = session.get(PolizaSeguro, key)
+        result["pdf_url"] = _signed_url(policy_storage, policy.pdf_storage_key, settings.insurance_policy_url_ttl_seconds)
     if kind == "claims":
         claim = session.get(Reclamo, key)
         service = session.get(Servicio, claim.service_id)
@@ -154,7 +173,11 @@ def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
 
 
 def review_action(session: Session, kind: str, key: UUID, admin_id: UUID, action: str, reason: str | None):
-    if action in {"reject", "disable", "hide"}:
+    if kind == "insurance-policies" and action == "reject":
+        reason = (reason or "").strip()
+        if not 1 <= len(reason) <= 500:
+            raise HTTPException(422, "Ingresa un motivo de 1 a 500 caracteres.")
+    elif action in {"reject", "disable", "hide"}:
         reason = require_reason(reason)
     now = utc_now()
 
@@ -203,6 +226,17 @@ def review_action(session: Session, kind: str, key: UUID, admin_id: UUID, action
                              after={"status": "disabled", "payouts_enabled": False})
                 other.registration_status = "disabled"
                 other.payouts_enabled = False
+    elif kind == "insurance-policies" and action in {"approve", "reject"}:
+        policy = session.scalar(select(PolizaSeguro).where(PolizaSeguro.id == key).with_for_update())
+        if policy is None:
+            raise HTTPException(404, "No se encontró la póliza.")
+        if policy.status != "pending":
+            raise HTTPException(409, "Solo se puede decidir una póliza pendiente.")
+        prior = {"status": policy.status}
+        policy.status = "approved" if action == "approve" else "rejected"
+        policy.rejection_reason = reason if action == "reject" else None
+        policy.reviewed_by, policy.reviewed_at = admin_id, now
+        audit("insurance_policy", prior, {"status": policy.status, "reviewed_by": admin_id})
     elif kind == "ratings" and action in {"hide", "show"}:
         rating = session.scalar(select(Valoracion).where(Valoracion.id == key).with_for_update())
         if rating is None:

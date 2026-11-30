@@ -114,10 +114,10 @@ def test_audit_listing_is_filtered_paginated_and_read_only(api, monkeypatch, tmp
 
 
 def test_admin_badges_counts_pending_work(api, monkeypatch, tmp_path):
-    from amira_api.models import CuentaDesembolso, Desembolso, Reclamo, Servicio, VerificacionIdentidad
+    from amira_api.models import CuentaDesembolso, Desembolso, PolizaSeguro, Reclamo, Servicio, VerificacionIdentidad
 
     engine = create_engine(f"sqlite:///{tmp_path / 'badges.db'}")
-    for model in (CuentaDesembolso, Desembolso, Reclamo, Servicio, VerificacionIdentidad):
+    for model in (CuentaDesembolso, Desembolso, PolizaSeguro, Reclamo, Servicio, VerificacionIdentidad):
         model.__table__.create(engine)
     def database():
         with Session(engine) as session:
@@ -129,5 +129,5 @@ def test_admin_badges_counts_pending_work(api, monkeypatch, tmp_path):
     monkeypatch.setenv("ADMIN_USER_IDS", USER_ID)
     response = api.get("/api/admin/badges", headers=headers())
     assert response.status_code == 200
-    assert response.json() == {"documentos": 0, "cuentas-bancarias": 0, "reclamos": 0, "desembolsos": 0}
+    assert response.json() == {"documentos": 0, "cuentas-bancarias": 0, "polizas": 0, "reclamos": 0, "desembolsos": 0}
     engine.dispose()
