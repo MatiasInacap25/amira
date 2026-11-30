@@ -472,6 +472,9 @@ test("admin filters provider tax data and sends approval and rejection with a re
   await expect(tax.getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
   await expect(tax.getByText("76.111.222-3", { exact: true })).toBeVisible();
   await expect(tax.getByText("2021-06-01", { exact: true })).toBeVisible();
+  await expect(tax.getByText("Declaración de habilitación de boleta electrónica", { exact: true })).toBeVisible();
+  await expect(tax.getByText("Sí", { exact: true })).toHaveCount(2);
+  await expect(tax.getByText("30-11-2026 09:00", { exact: true })).toBeVisible();
   await expect.soft(tax.getByText("TRANSPORTE_CARGA", { exact: true })).toBeVisible();
   await expect.soft(tax.getByText("Santiago, Región Metropolitana", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "Cerrar", exact: true }).click();

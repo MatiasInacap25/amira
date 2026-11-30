@@ -128,7 +128,7 @@ def tax_admin(db, fleet):
 
 
 def _tax_submission(profile):
-    from datetime import date
+    from datetime import date, datetime, timezone
 
     profile.legal_name = "Razón social de prueba"
     profile.activity_code = "492300"
@@ -137,6 +137,8 @@ def _tax_submission(profile):
     profile.tax_commune_code = "13101"
     profile.activity_start_date = date(2020, 1, 2)
     profile.tax_status = "pending"
+    profile.boleta_enabled_declared = True
+    profile.boleta_enabled_declared_at = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 
 
 ADMIN_PROVIDER_PATH = "/api/admin/people/providers"
@@ -188,6 +190,8 @@ def test_tax_provider_list_filter_and_detail_keep_private_fields_out_of_list_and
     assert detail.json()["tax_data"]["tax_address"] == "Calle Privada 10"
     assert detail.json()["tax_data"]["commune_name"] == "Comuna tributaria"
     assert detail.json()["tax_data"]["region_name"] == "Región Metropolitana"
+    assert detail.json()["tax_data"]["boleta_enabled_declared"] is True
+    assert detail.json()["tax_data"]["boleta_enabled_declared_at"] == "2026-11-30T12:00:00Z"
 
 
 @pytest.mark.parametrize(("action", "payload", "expected_status", "expected_reason"), [
@@ -244,6 +248,22 @@ def test_reject_tax_data_requires_a_reason_without_writing_or_auditing(tax_admin
         assert response.json()["detail"][0]["loc"] == ["body", "reason"]
     db.refresh(profile)
     assert (profile.tax_status, profile.tax_rejection_reason, profile.tax_reviewed_at) == ("pending", None, None)
+    assert db.scalars(select(AdminAuditLog)).first() is None
+
+
+def test_admin_cannot_approve_legacy_tax_data_without_boleta_declaration(tax_admin, db, fleet):
+    client, _ = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    _tax_submission(profile)
+    profile.boleta_enabled_declared = False
+    profile.boleta_enabled_declared_at = None
+    db.commit()
+
+    response = client.post(f"{ADMIN_PROVIDER_PATH}/{profile.id}/approve_tax_data", json={})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "El transportista debe declarar su habilitación para emitir boleta electrónica."
+    db.refresh(profile)
+    assert (profile.tax_status, profile.tax_reviewed_at) == ("pending", None)
     assert db.scalars(select(AdminAuditLog)).first() is None
 
 

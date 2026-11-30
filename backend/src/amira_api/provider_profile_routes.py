@@ -57,8 +57,11 @@ def _missing_items(
     # An independent driver is the one who drives, so their certificates must be verified before they are listed.
     if profile.kind == "independent_driver" and not is_driver_verified(session, profile.owner_user_id):
         missing.append("driver_verification")
-    if require_tax_verification and profile.tax_status != "verified":
-        missing.append("tax_verification")
+    if require_tax_verification:
+        if profile.tax_status != "verified":
+            missing.append("tax_verification")
+        elif not profile.boleta_enabled_declared:
+            missing.append("boleta_enablement")
     # Contract and insurance gate new publication only; a published profile is never unpublished when they lapse.
     if require_compliance and accepted_acceptance(session, profile.id) is None:
         missing.append("contract")
@@ -101,6 +104,10 @@ def tax_data_view(profile: Perfil) -> ProviderTaxDataView:
         tax_commune_code=profile.tax_commune_code,
         activity_start_date=profile.activity_start_date,
         declares_active_activities=profile.tax_status is not None,
+        boleta_enabled_declared=profile.boleta_enabled_declared,
+        boleta_enabled_declared_at=(
+            as_utc(profile.boleta_enabled_declared_at) if profile.boleta_enabled_declared_at is not None else None
+        ),
         status=profile.tax_status,
         rejection_reason=profile.tax_rejection_reason,
         reviewed_at=as_utc(profile.tax_reviewed_at) if profile.tax_reviewed_at is not None else None,
@@ -156,6 +163,9 @@ def update_provider_tax_data(
     profile.tax_address = update.tax_address
     profile.tax_commune_code = update.tax_commune_code
     profile.activity_start_date = update.activity_start_date
+    if not profile.boleta_enabled_declared:
+        profile.boleta_enabled_declared = update.boleta_enabled_declared
+        profile.boleta_enabled_declared_at = utc_now()
     profile.tax_status = "pending"
     profile.tax_rejection_reason = None
     profile.tax_reviewed_at = None

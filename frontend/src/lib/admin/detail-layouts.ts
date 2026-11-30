@@ -43,6 +43,8 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
       field("tax_address", "Dirección tributaria"), field("commune_name", "Comuna tributaria", "location"),
       field("activity_start_date", "Fecha de inicio de actividades"),
       field("declares_active_activities", "Declaración de inicio de actividades vigente", "yesno"),
+      field("boleta_enabled_declared", "Declaración de habilitación de boleta electrónica", "yesno"),
+      date("boleta_enabled_declared_at", "Fecha de declaración de habilitación"),
       date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
       recordStatus: status("tax_status", "Estado tributario") },
     nested("Contrato aceptado", "contract_acceptance", field("version", "Versión"), date("accepted_at", "Aceptado el"),

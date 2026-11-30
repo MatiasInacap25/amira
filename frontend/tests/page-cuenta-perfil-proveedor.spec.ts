@@ -41,6 +41,8 @@ type TaxData = {
   tax_commune_code: string | null;
   activity_start_date: string | null;
   declares_active_activities: boolean;
+  boleta_enabled_declared: boolean;
+  boleta_enabled_declared_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
   rejection_reason: string | null;
   reviewed_at: string | null;
@@ -55,6 +57,8 @@ const verifiedTaxData: TaxData = {
   tax_commune_code: "13101",
   activity_start_date: "2020-01-02",
   declares_active_activities: true,
+  boleta_enabled_declared: true,
+  boleta_enabled_declared_at: "2026-11-25T12:00:00Z",
   status: "verified",
   rejection_reason: null,
   reviewed_at: "2026-11-26T12:00:00Z",
@@ -63,6 +67,7 @@ const verifiedTaxData: TaxData = {
 const emptyCompanyTaxData: TaxData = {
   ...verifiedTaxData, legal_name: null, activity_code: null, activity_description: null,
   tax_address: null, tax_commune_code: null, activity_start_date: null, declares_active_activities: false,
+  boleta_enabled_declared: false, boleta_enabled_declared_at: null,
   status: null, reviewed_at: null,
 };
 
@@ -250,7 +255,8 @@ async function installProfileMocks(page: Page, options: MockOptions) {
       if (state.failReads) return route.fulfill({ status: 500, headers: corsHeaders, json: { detail: "Internal error" } });
       const missing = [
         ...state.profile.missing,
-        ...(state.taxData.status === "verified" ? [] : ["tax_verification"]),
+        ...(state.taxData.status === "verified"
+          ? (state.taxData.boleta_enabled_declared ? [] : ["boleta_enablement"]) : ["tax_verification"]),
         ...(state.contract.accepted ? [] : ["contract"]),
         ...(state.policies.some((policy) => policy.counts) ? [] : ["insurance"]),
       ];
@@ -647,14 +653,45 @@ test("company owner submits tax data with legal name, read-only RUT and SII decl
   await taxSave(page).click();
   expect(state.taxBodies).toHaveLength(0);
   await declaration.check();
+  const boleta = tax.getByRole("checkbox", { name: "Estoy habilitado para emitir boleta electrónica en el SII" });
+  await expect(boleta).not.toBeChecked();
+  await expect(boleta).toHaveAccessibleDescription("Las boletas a tus clientes se emiten a tu nombre. Puedes usar el sistema gratuito del SII o un software autorizado.");
+  await taxSave(page).click();
+  expect(state.taxBodies).toHaveLength(0);
+  await boleta.check();
   await taxSave(page).click();
   await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
   expect(state.taxBodies).toEqual([{
     legal_name: "Transportes Cordillera SpA",
     activity_code: "492300", activity_description: "Transporte especial",
     tax_address: "Avenida tributaria 40", tax_commune_code: "13101", activity_start_date: "2020-01-02",
-    declares_active_activities: true,
+    declares_active_activities: true, boleta_enabled_declared: true,
   }]);
+});
+
+test("legacy verified tax data shows the boleta item until the declaration is saved", async ({ page }) => {
+  const state = await installProfileMocks(page, {
+    role: "company_owner", profile: companyProfile,
+    taxData: { ...verifiedTaxData, boleta_enabled_declared: false, boleta_enabled_declared_at: null },
+  });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const item = main(page).getByRole("listitem").filter({ hasText: "Declarar habilitación de boleta electrónica" });
+  const publish = main(page).getByRole("button", { name: "Publicar perfil" });
+  await expect(item).toBeVisible();
+  await expect(publish).toBeDisabled();
+  const boleta = taxForm(page).getByRole("checkbox", { name: "Estoy habilitado para emitir boleta electrónica en el SII" });
+  await expect(boleta).not.toBeChecked();
+  await boleta.check();
+  await taxSave(page).click();
+  await expect(item).toHaveCount(0);
+  await expect(main(page).getByRole("listitem").filter({ hasText: "Datos tributarios verificados" })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  expect(state.taxBodies).toHaveLength(1);
+  expect(state.taxBodies[0].boleta_enabled_declared).toBe(true);
+  await page.reload();
+  await expect(boleta).toBeChecked();
 });
 
 test("editing only a verified company legal name returns it and the publish checklist to pending", async ({ page }) => {
@@ -677,7 +714,7 @@ test("editing only a verified company legal name returns it and the publish chec
     legal_name: "Cordillera Transporte SpA",
     activity_code: verifiedTaxData.activity_code, activity_description: verifiedTaxData.activity_description,
     tax_address: verifiedTaxData.tax_address, tax_commune_code: verifiedTaxData.tax_commune_code,
-    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true,
+    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true, boleta_enabled_declared: true,
   }]);
 });
 
@@ -703,7 +740,7 @@ test("independent driver sees the rejection, cannot edit identity, and omits leg
   expect(state.taxBodies).toEqual([{
     activity_code: verifiedTaxData.activity_code, activity_description: verifiedTaxData.activity_description,
     tax_address: "Nueva dirección 20", tax_commune_code: verifiedTaxData.tax_commune_code,
-    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true,
+    activity_start_date: verifiedTaxData.activity_start_date, declares_active_activities: true, boleta_enabled_declared: true,
   }]);
 });
 
