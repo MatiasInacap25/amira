@@ -833,6 +833,8 @@ h1, h2, h3, p { margin-top: 0; }
 .auth-form-wrap { width: min(100%, 470px); }
 .auth-back-link { display: inline-flex; min-height: 42px; align-items: center; gap: 7px; margin-bottom: 39px; color: #526c77; font-size: 12px; font-weight: 700; text-decoration: none; }
 .auth-back-link:hover { color: #b84824; }
+/* Every link back to the provider panel shows a decorative left arrow; the link text stays the accessible name. */
+a.auth-back-link[href="/panel"]::before { content: "←" / ""; font-size: 1.15em; line-height: 1; }
 .auth-heading { margin-bottom: 24px; }
 .auth-heading .auth-kicker { margin-bottom: 7px; color: #9e5838; }
 .auth-heading h2 { margin: 0 0 8px; color: #183f52; font-size: clamp(29px, 3.2vw, 37px); font-weight: 740; letter-spacing: -.045em; line-height: 1.15; }

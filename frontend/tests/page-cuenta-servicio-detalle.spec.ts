@@ -1539,3 +1539,27 @@ test("print without an open receipt keeps the service detail visible; with a rec
   await expect(page.locator(".account-service-detail")).toBeHidden();
   await expect(page.locator(".document-receipt-actions")).toBeHidden();
 });
+
+test("provider detail shows a back-to-panel link above the back-to-services link", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: serviceDetail({ viewerRole: "provider", canManage: false }) }));
+  await signInTo(page, "independent_driver");
+
+  await page.goto("/cuenta/servicios/service-1");
+  const panel = page.locator("main").getByRole("link", { name: "Volver al panel" });
+  await expect(panel).toHaveAttribute("href", "/panel");
+  const services = page.locator("main .account-service-back");
+  await expect(services).toHaveAttribute("href", "/cuenta/servicios");
+  const panelBox = await panel.boundingBox();
+  const servicesBox = await services.boundingBox();
+  expect(panelBox!.y).toBeLessThan(servicesBox!.y);
+});
+
+test("customer detail has no link back to the provider panel", async ({ page }) => {
+  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail() }));
+  await signInTo(page, "client");
+
+  await page.goto("/cuenta/servicios/service-1");
+  await expect(page.getByRole("heading", { level: 1, name: "Mudanzas" })).toBeVisible();
+  await expect(page.locator("main .account-service-back")).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Volver al panel" })).toHaveCount(0);
+});
