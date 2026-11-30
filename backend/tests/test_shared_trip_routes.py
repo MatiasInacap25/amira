@@ -133,7 +133,7 @@ def _paid_service(db: Session, *, profile: Perfil, customer: Usuario, service_ty
         id=uuid4(), profile_id=profile.id, service_type_id=service_type.id, status="accepted",
         customer_id=customer.id, origin="Av. Origen 100", destination="Calle Destino 200",
         origin_commune_code="13101", destination_commune_code="05101", is_exclusive=is_exclusive,
-        requested_at=requested_at, created_at=created,
+        requested_at=requested_at, created_at=created, estimated_weight=10, estimated_volume=1,
     )
     chat = Chat(id=uuid4(), form_id=form.id, created_at=created)
     quote = Cotizacion(
@@ -157,7 +157,7 @@ def _trip(db: Session, *, profile: Perfil, vehicle: Vehiculo, driver: Conductor,
         id=uuid4(), profile_id=profile.id, origin="Av. Origen 100", destination="Calle Destino 200",
         origin_commune_code="13101", destination_commune_code="05101", status="scheduled",
         departure_at=departure or datetime(2030, 10, 20, 9, tzinfo=timezone.utc),
-        is_published=published, accepts_requests=accepts,
+        is_published=published, accepts_requests=accepts, total_weight=100, total_volume=4,
     )
     db.add(trip)
     db.flush()
@@ -206,9 +206,9 @@ def scenario(db: Session) -> Scenario:
     solo_driver = Conductor(id=uuid4(), user_id=independent.id, employer_profile_id=None,
                             driver_type_id=driver_type.id, registered_at=now)
     vehicle = Vehiculo(id=uuid4(), profile_id=company.id, plate="AB1234", brand="Ford", model="Transit",
-                       image_storage_key="vehicles/1.jpg")
+                       maximum_weight=100, maximum_volume=4, image_storage_key="vehicles/1.jpg")
     other_vehicle = Vehiculo(id=uuid4(), profile_id=other_company.id, plate="CD5678", brand="Iveco", model="Daily",
-                             image_storage_key="vehicles/2.jpg")
+                             maximum_weight=100, maximum_volume=4, image_storage_key="vehicles/2.jpg")
     service_type = TipoServicio(id=uuid4(), name="Mudanzas", slug="mudanzas")
     for verified_user in (employee, other_employee, independent):
         verify_driver(db, verified_user.id)
@@ -350,7 +350,7 @@ def test_independent_driver_publishes_with_their_own_driver_record(api, scenario
     service = _paid_service(db, profile=scenario.solo, customer=scenario.customer, service_type=scenario.service_type,
                             is_exclusive=False, requested_at=datetime(2030, 10, 21, 9, tzinfo=timezone.utc))
     solo_vehicle = Vehiculo(id=uuid4(), profile_id=scenario.solo.id, plate="EF9012", brand="Kia", model="K2",
-                            image_storage_key="vehicles/3.jpg")
+                            maximum_weight=100, maximum_volume=4, image_storage_key="vehicles/3.jpg")
     db.add(solo_vehicle)
     db.commit()
 
@@ -454,7 +454,7 @@ def _join_body(scenario: Scenario, trip: Viaje, **overrides) -> dict:
         "origin": "Calle Retiro 5",
         "destination": "Calle Entrega 9",
         "requestedAt": JOIN_REQUEST_DATE,
-        "acceptsSharing": True,
+        "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1,
         "requestedTripId": str(trip.id),
     }
     body.update(overrides)
@@ -665,3 +665,66 @@ def test_company_drivers_list_includes_owner_who_is_also_a_driver(api, scenario:
 @pytest.mark.parametrize("auth_id", [INDEPENDENT_AUTH, EMPLOYED_DRIVER_AUTH, CUSTOMER_AUTH])
 def test_company_drivers_list_is_forbidden_to_non_owners(api, scenario: Scenario, auth_id):
     assert api("GET", "/api/company/profiles/me/drivers", as_auth_id=auth_id).status_code == 403
+
+
+def test_publish_requires_vehicle_capacity(api, scenario, db):
+    scenario.vehicle.maximum_weight = None
+    db.commit()
+    response = api("POST", f"/api/provider/services/{scenario.shareable.id}/shared-trip",
+                   as_auth_id=OWNER_AUTH, json=_publish_body(scenario))
+    assert response.status_code == 409, response.text
+    assert "peso y volumen" in response.json()["detail"]
+    assert scenario.shareable.trip_id is None
+
+
+@pytest.mark.parametrize("field", ["estimatedWeight", "estimatedVolume"])
+def test_shared_join_requires_positive_dimensions(api, scenario, db, field):
+    trip = _trip(db, profile=scenario.company, vehicle=scenario.vehicle, driver=scenario.driver)
+    db.commit()
+    body = _join_body(scenario, trip, estimatedWeight=10, estimatedVolume=1)
+    body[field] = 0
+    response = api("POST", "/api/service-requests", as_auth_id=OTHER_CUSTOMER_AUTH, json=body)
+    assert response.status_code == 422, response.text
+    assert any(item["loc"] == ["body", field] for item in response.json()["detail"])
+
+
+@pytest.mark.parametrize("field", ["estimatedWeight", "estimatedVolume"])
+def test_join_over_capacity_refused(api, scenario, db, field):
+    trip = _trip(db, profile=scenario.company, vehicle=scenario.vehicle, driver=scenario.driver)
+    db.commit()
+    body = _join_body(scenario, trip, estimatedWeight=10, estimatedVolume=1)
+    body[field] = 999999
+    response = api("POST", "/api/service-requests", as_auth_id=OTHER_CUSTOMER_AUTH, json=body)
+    assert response.status_code == 409, response.text
+    assert "kg" in response.json()["detail"] and "m³" in response.json()["detail"]
+
+
+def test_publish_reservation_is_stable_and_cancellation_releases_it(api, scenario, db):
+    scenario.vehicle.maximum_weight = 100
+    scenario.vehicle.maximum_volume = 4
+    scenario.shareable.form.estimated_weight = 25
+    scenario.shareable.form.estimated_volume = 1
+    db.commit()
+    response = api("POST", f"/api/provider/services/{scenario.shareable.id}/shared-trip",
+                   as_auth_id=OWNER_AUTH, json=_publish_body(scenario))
+    assert response.status_code == 201, response.text
+    scenario.shareable.form.estimated_weight = 70
+    db.commit()
+    item = api("GET", "/api/shared-routes", as_auth_id=CUSTOMER_AUTH).json()["items"][0]
+    assert (item["totalWeight"], item["totalVolume"], item["remainingWeight"], item["remainingVolume"]) == (100, 4, 75, 3)
+    scenario.shareable.status = "cancelled"
+    db.commit()
+    item = api("GET", "/api/shared-routes", as_auth_id=CUSTOMER_AUTH).json()["items"][0]
+    assert (item["remainingWeight"], item["remainingVolume"]) == (100, 4)
+
+
+def test_public_shared_route_detail_shows_capacity(api, scenario, db):
+    trip = _trip(db, profile=scenario.company, vehicle=scenario.vehicle, driver=scenario.driver)
+    db.commit()
+    response = api("GET", f"/api/shared-routes/{trip.id}", as_auth_id=CUSTOMER_AUTH)
+    assert response.status_code == 200, response.text
+    assert response.json()["remainingWeight"] == 100
+    assert response.json()["remainingVolume"] == 4
+    trip.accepts_requests = False
+    db.commit()
+    assert api("GET", f"/api/shared-routes/{trip.id}", as_auth_id=CUSTOMER_AUTH).status_code == 404

@@ -29,7 +29,7 @@ The export places One on Servicio and Many on Perfil, Usuario and Vehiculo despi
 
 ### P1 — Define the approval/payment concurrency rule
 
-Provider-reviewed capacity does not settle what happens when multiple customers pay for conflicting commitments. Define when approval becomes binding, quotation validity and handling of late payment. Recheck assignments and exclusive occupied segments atomically. Automatic cubic-meter reservations are not an approved requirement.
+Provider-reviewed capacity does not settle what happens when multiple customers pay for conflicting commitments. Define when approval becomes binding, quotation validity and handling of late payment. Recheck assignments and exclusive occupied segments atomically. Shared trips now reserve declared kilograms and cubic meters transactionally against the vehicle limits captured at publication.
 
 ## Decisions Before Implementation
 

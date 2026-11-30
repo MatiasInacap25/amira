@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidatorFunctionWrapHandler, field_validator
 from pydantic_core import PydanticCustomError
 
 
@@ -59,6 +59,10 @@ class PublicRouteStop(PublicResponse):
 
 
 class PublicSharedRoute(PublicResponse):
+    total_weight: float | None
+    total_volume: float | None
+    remaining_weight: float | None
+    remaining_volume: float | None
     trip_id: UUID
     profile_id: UUID
     provider_name: str
@@ -140,6 +144,15 @@ class ServiceRequestCreate(BaseModel):
     accepts_sharing: bool = False
     # Joining a shared trip: origin and destination are then the customer's pickup and delivery addresses.
     requested_trip_id: UUID | None = None
+
+    @field_validator("estimated_weight", "estimated_volume", mode="wrap")
+    @classmethod
+    def estimated_dimensions_must_fit_precision(cls, value, handler: ValidatorFunctionWrapHandler, info):
+        try:
+            return handler(value)
+        except ValidationError:
+            label = "El peso estimado (kg)" if info.field_name == "estimated_weight" else "El volumen estimado (m³)"
+            raise PydanticCustomError("estimated_dimension_invalid", f"{label} debe ser un número válido no negativo.") from None
 
     @field_validator("requested_at")
     @classmethod

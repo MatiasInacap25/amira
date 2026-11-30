@@ -13,14 +13,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from amira_api.models import Chat, Cotizacion, Pago, Servicio, PaymentProviderTransaction
-from amira_api.payment_provider import PaymentProvider
+from amira_api.payment_provider import SIMULATED_PROVIDER_NAME, PaymentProvider
+from amira_api.service_cancellation import record_simulated_payment_refund
 from amira_api.quotation_service import PENDING, chat_is_settled, effective_status
 from amira_api.realtime import ChatEventKind, publish_chat_event
-from amira_api.shared_trip_service import SharedTripConflict, link_join_request_stops
+from amira_api.shared_trip_service import SharedTripCapacityConflict, SharedTripConflict, link_join_request_stops
 from amira_api.tax_document_service import issue_boleta
 
 APPROVED = "approved"
 REJECTED = "rejected"
+REFUNDED = "refunded"
 IN_PROGRESS = "pending"
 
 
@@ -125,7 +127,7 @@ def confirm_payment(
     if payment is None or payment.provider_payment_id != provider_payment_id or payment.provider != provider.name:
         raise PaymentNotFound()
     if payment.status != IN_PROGRESS and not (provider.name == "mercado_pago" and payment.status == REJECTED and status == APPROVED):
-        if payment.status == status:
+        if payment.status == status or (payment.status == REFUNDED and status == APPROVED):
             return payment
         raise PaymentConflict("El pago ya tiene un resultado distinto.")
 
@@ -171,8 +173,18 @@ def confirm_payment(
                 pickup_address=form.origin or "",
                 delivery_address=form.destination or "",
                 is_exclusive=form.is_exclusive,
+                weight=form.estimated_weight,
+                volume=form.estimated_volume,
             )
         except SharedTripConflict as error:
+            if isinstance(error, SharedTripCapacityConflict) and provider.name == SIMULATED_PROVIDER_NAME:
+                record_simulated_payment_refund(
+                    session, payment, payment.amount, now, key=f"payment:{payment.id}:shared-trip-capacity"
+                )
+                payment.status = REFUNDED
+                session.commit()
+                session.refresh(payment)
+                return payment
             payment.status = APPROVED if provider.name == "mercado_pago" else REJECTED
             session.commit()
             if provider.name == "mercado_pago":
@@ -205,6 +217,8 @@ def confirm_payment(
     if trip_link is not None:
         trip, vehicle, pickup, delivery = trip_link
         trip_fields = {
+            "reserved_weight": form.estimated_weight,
+            "reserved_volume": form.estimated_volume,
             "trip_id": trip.id,
             "vehicle_id": vehicle.id,
             "pickup_stop_id": pickup.id,

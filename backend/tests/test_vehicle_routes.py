@@ -114,7 +114,8 @@ class VehicleApi:
     def create(self, *, as_auth_id: UUID, photo: bytes = JPEG, filename: str = "auto.jpg",
                content_type: str = "image/jpeg", **fields):
         self.as_user(as_auth_id)
-        data = {"plate": "ABCD12", "brand": "Hyundai", "model": "Porter", **fields}
+        data = {"plate": "ABCD12", "brand": "Hyundai", "model": "Porter", "maximum_weight": "100", "maximum_volume": "4", **fields}
+        data = {key: value for key, value in data.items() if value is not None}
         return self.client.post("/api/provider/vehicles", data=data, files={"photo": (filename, photo, content_type)})
 
     def list(self, *, as_auth_id: UUID):
@@ -326,3 +327,26 @@ def test_a_failed_storage_upload_answers_502_and_writes_no_row(api, db: Session,
 
     assert response.status_code == 502
     assert _vehicles(db) == []
+
+
+@pytest.mark.parametrize("fields", [{"maximum_weight": None, "maximum_volume": None}, {"maximum_volume": None}, {"maximum_weight": "0"}])
+def test_vehicle_requires_positive_capacity(api, fleet, storage, fields):
+    response = api.create(as_auth_id=OWNER_AUTH, **fields)
+    assert response.status_code == 422, response.text
+    assert "debe" in response.text
+    assert not storage.uploads
+
+
+def test_only_owner_can_complete_legacy_vehicle_capacity(api, fleet, db):
+    vehicle = Vehiculo(id=uuid4(), profile_id=fleet.company.id, plate="LEGACY", brand="Ford", model="Transit",
+                       image_storage_key="vehicles/legacy.jpg")
+    db.add(vehicle)
+    db.commit()
+    path = f"/api/provider/vehicles/{vehicle.id}/capacity"
+    data = {"maximum_weight": "100", "maximum_volume": "4"}
+    api.as_user(OTHER_OWNER_AUTH)
+    assert api.client.patch(path, data=data).status_code == 404
+    api.as_user(OWNER_AUTH)
+    assert api.client.patch(path, data=data).status_code == 204
+    item = api.list(as_auth_id=OWNER_AUTH).json()["items"][0]
+    assert (item["maximumWeight"], item["maximumVolume"]) == (100, 4)

@@ -679,7 +679,7 @@ def _published_trip(db: Session, scenario: Scenario) -> Viaje:
     trip = Viaje(id=uuid4(), profile_id=scenario.provider_profile.id, origin="Av. Origen 100",
                  destination="Calle Destino 200", origin_commune_code="13101", destination_commune_code="05101",
                  status="scheduled", departure_at=datetime(2030, 10, 20, 9, tzinfo=timezone.utc),
-                 is_published=True, accepts_requests=True)
+                 is_published=True, accepts_requests=True, total_weight=100, total_volume=4)
     db.add_all([vehicle, driver, trip])
     db.flush()
     db.add(ViajeVehiculo(trip_id=trip.id, vehicle_id=vehicle.id, driver_id=driver.id))
@@ -697,6 +697,7 @@ def test_approved_join_request_is_linked_to_its_trip_with_its_own_stops(pay, sce
     form = db.get(FormularioServicio, scenario.chat_a.form_id)
     form.requested_trip_id = trip.id
     form.origin = "Calle Retiro 5"
+    form.estimated_weight, form.estimated_volume = 10, 1
     form.destination = "Calle Entrega 9"
     db.commit()
     started = _start(pay, _quote(pay, scenario)).json()
@@ -942,3 +943,83 @@ def test_verifier_rejected_evidence_is_persisted(pay, scenario, db, monkeypatch)
     assert db.query(Pago).one().status == "approved"
     assert db.query(PaymentProviderTransaction).one().status == "approved"
     assert db.query(Servicio).count() == 1
+
+
+@pytest.mark.parametrize("provider_name, expected_status, refunds", [
+    ("simulated", "refunded", 1),
+    ("mercado_pago", "approved", 0),
+])
+def test_payment_rechecks_trip_capacity(pay, scenario, db, provider_name, expected_status, refunds):
+    from types import SimpleNamespace
+    from amira_api.models import Reembolso
+    from amira_api.payment_routes import _payment_status
+
+    Reembolso.__table__.create(db.get_bind(), checkfirst=True)
+    trip = _published_trip(db, scenario)
+    trip.total_weight, trip.total_volume = 10, 1
+    form = db.get(FormularioServicio, scenario.chat_a.form_id)
+    form.requested_trip_id = trip.id
+    form.estimated_weight, form.estimated_volume = 11, 1
+    db.commit()
+    payment = _pending_payment(pay, scenario, db)
+    payment.provider = provider_name
+    db.commit()
+    result = payment_service.confirm_payment(
+        db, SimpleNamespace(name=provider_name), payment_id=payment.id,
+        provider_payment_id=payment.provider_payment_id, status="approved", signature="",
+        now=utc_now(), verified=True,
+    )
+    assert result.status == expected_status
+    assert db.query(Servicio).count() == 0
+    assert db.query(ParadaViaje).count() == 2
+    assert db.query(Reembolso).count() == refunds
+    if refunds:
+        refund = db.query(Reembolso).one()
+        assert (refund.payment_id, refund.amount, refund.status) == (payment.id, payment.amount, "approved")
+    else:
+        from amira_api.models import PaymentProviderTransaction
+        PaymentProviderTransaction.__table__.create(db.get_bind(), checkfirst=True)
+        assert _payment_status(db, result, None) == "review"
+
+
+def test_two_pending_joins_compete_for_the_last_space(pay, scenario, db, monkeypatch):
+    from sqlalchemy.dialects import postgresql
+    from amira_api.models import Reembolso
+
+    Reembolso.__table__.create(db.get_bind(), checkfirst=True)
+    trip = _published_trip(db, scenario)
+    trip.total_weight, trip.total_volume = 10, 1
+    checkouts = []
+    for chat, auth in ((scenario.chat_a, CUSTOMER_AUTH), (scenario.chat_b, OTHER_CUSTOMER_AUTH)):
+        form = db.get(FormularioServicio, chat.form_id)
+        form.requested_trip_id = trip.id
+        form.estimated_weight, form.estimated_volume = 10, 1
+        form.origin, form.destination = "Calle Retiro 5", "Calle Entrega 9"
+        db.commit()
+        quote = pay(f"/api/chats/{chat.id}/quotations", as_auth_id=PROVIDER_AUTH, method="POST", json=QUOTATION_BODY)
+        assert quote.status_code == 201, quote.text
+        checkout = _start(pay, quote.json()["quotationId"], auth=auth)
+        assert checkout.status_code == 201, checkout.text
+        checkouts.append((auth, checkout.json()))
+
+    statements = []
+    execute = db.execute
+
+    def capture(statement, *args, **kwargs):
+        if statement.is_select:
+            statements.append(str(statement.compile(dialect=postgresql.dialect())))
+        return execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db, "execute", capture)
+    for (auth, checkout), expected in zip(checkouts, ("approved", "refunded"), strict=True):
+        statements.clear()
+        result = _complete(pay, checkout["paymentId"], _token(checkout["checkoutUrl"]), approve=True, auth=auth)
+        assert result.status_code == 200, result.text
+        assert result.json()["status"] == expected
+        trip_lock = next(i for i, sql in enumerate(statements) if 'FROM "Viaje"' in sql and "FOR UPDATE" in sql)
+        capacity_read = next(i for i, sql in enumerate(statements) if 'sum("Servicio"."Peso_Reservado")' in sql)
+        assert trip_lock < capacity_read
+
+    service = db.query(Servicio).one()
+    assert (service.trip_id, service.reserved_weight, service.reserved_volume) == (trip.id, 10, 1)
+    assert db.query(Reembolso).count() == 1
