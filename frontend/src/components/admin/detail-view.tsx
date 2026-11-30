@@ -19,6 +19,7 @@ const enumLabels: Record<string, string> = {
   admin: "Administrador", criminal_record: "Certificado de antecedentes", driver_record: "Hoja de vida",
   register: "Registro", fines: "Multas", none: "Ninguno", claim: "Reclamo", window: "Plazo vigente",
   bank_account: "Cuenta bancaria", payment: "Pago", true: "Sí", false: "No",
+  responsabilidad_civil: "Responsabilidad civil", carga: "Carga",
 };
 
 function localized(value: unknown): string {

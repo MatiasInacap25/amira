@@ -114,6 +114,26 @@ function missingFor(profile: ProfileBody) {
   return missing;
 }
 
+type Contract = {
+  version: string; title: string; body: string; notice: string; accepted: boolean; accepted_at: string | null;
+};
+type Policy = {
+  id: string; insurer: string; policy_number: string; coverage_type: string; insured_amount: number; valid_from: string;
+  valid_to: string; status: "pending" | "approved" | "rejected"; rejection_reason: string | null; expired: boolean;
+  counts: boolean; created_at: string;
+};
+
+const currentContract: Contract = {
+  version: "2026-11-29", title: "Contrato de mandato de cobro con Amira",
+  body: "1. Mandato de cobro. Amira cobra en nombre del transportista.\n\n2. Comisión. 10 % con IVA incluido.",
+  notice: "Borrador para la demo, no revisado por un abogado.", accepted: true, accepted_at: "2026-11-29T15:30:00Z",
+};
+const approvedPolicy: Policy = {
+  id: "policy-1", insurer: "Seguros Andes", policy_number: "POL-100", coverage_type: "carga", insured_amount: 50000000,
+  valid_from: "2026-11-01", valid_to: "2027-11-01", status: "approved", rejection_reason: null, expired: false, counts: true,
+  created_at: "2026-11-02T12:00:00Z",
+};
+
 // Rejection bodies are the exact JSON the backend's provider profile routes return on 422.
 type MockOptions = {
   role: Role | null;
@@ -123,6 +143,11 @@ type MockOptions = {
   publishRejection?: { detail: unknown };
   // "unauthorized" answers the PUT with 401, "forbidden" with 403; "network" aborts it before any response.
   saveFailure?: "unauthorized" | "forbidden" | "network";
+  // Defaults: the current contract accepted and one approved, counting policy, so the checklist stays profile-only.
+  contract?: Partial<Contract>;
+  policies?: Policy[];
+  expiresInDays?: number | null;
+  acceptRejection?: { status: number; detail: string };
 };
 
 // Fake Supabase Auth, account role, catalogs, and a stateful provider profile API. Returns the request log the tests assert on.
@@ -143,6 +168,10 @@ async function installProfileMocks(page: Page, options: MockOptions) {
     },
     taxBodies: [] as Array<Record<string, unknown>>,
     taxReads: 0,
+    contract: { ...currentContract, ...options.contract },
+    acceptBodies: [] as Array<Record<string, unknown>>,
+    policies: [...(options.policies ?? [approvedPolicy])],
+    policyUploads: [] as Array<{ contentType: string; body: string }>,
     // When true, profile reads answer 500, so a test can fail a background refetch after the page loaded.
     failReads: false,
   };
@@ -190,13 +219,41 @@ async function installProfileMocks(page: Page, options: MockOptions) {
       }
       return route.fulfill({ headers: corsHeaders, json: state.taxData });
     }
+    if (path === "/api/provider/profile/contract") {
+      return route.fulfill({ headers: corsHeaders, json: state.contract });
+    }
+    if (path === "/api/provider/profile/contract/accept") {
+      state.acceptBodies.push(request.postDataJSON() as Record<string, unknown>);
+      if (options.acceptRejection) {
+        return route.fulfill({ status: options.acceptRejection.status, headers: corsHeaders, json: { detail: options.acceptRejection.detail } });
+      }
+      state.contract = { ...state.contract, accepted: true, accepted_at: "2026-11-29T18:00:00Z" };
+      return route.fulfill({ headers: corsHeaders, json: state.contract });
+    }
+    if (path === "/api/provider/profile/insurance-policies") {
+      if (method === "POST") {
+        state.policyUploads.push({ contentType: request.headers()["content-type"] ?? "", body: request.postDataBuffer()?.toString("latin1") ?? "" });
+        const created: Policy = { ...approvedPolicy, id: "policy-new", policy_number: "POL-NEW", status: "pending", counts: false };
+        state.policies = [created, ...state.policies];
+        return route.fulfill({ status: 201, headers: corsHeaders, json: created });
+      }
+      return route.fulfill({ headers: corsHeaders, json: { policies: state.policies, expires_in_days: options.expiresInDays ?? null } });
+    }
+    if (/^\/api\/provider\/profile\/insurance-policies\/[^/]+\/pdf-url$/.test(path)) {
+      return route.fulfill({ headers: corsHeaders, json: { url: "https://storage.example.test/poliza.pdf?token=signed", expires_in: 300 } });
+    }
     if (path === "/api/provider/profile/payout-account") {
       return route.fulfill({ headers: corsHeaders, json: { profile_rut: "76111222-8", banks: [], account: null, active_account: null } });
     }
     if (method === "GET") {
       state.getCalls += 1;
       if (state.failReads) return route.fulfill({ status: 500, headers: corsHeaders, json: { detail: "Internal error" } });
-      const missing = state.taxData.status === "verified" ? state.profile.missing : [...state.profile.missing, "tax_verification"];
+      const missing = [
+        ...state.profile.missing,
+        ...(state.taxData.status === "verified" ? [] : ["tax_verification"]),
+        ...(state.contract.accepted ? [] : ["contract"]),
+        ...(state.policies.some((policy) => policy.counts) ? [] : ["insurance"]),
+      ];
       return route.fulfill({ headers: corsHeaders, json: { ...state.profile, missing } });
     }
     state.calls.push(`${method} ${path}`);
@@ -694,4 +751,137 @@ test("a customer profile has no link back to the provider panel", async ({ page 
 
   await expect(main(page).getByRole("heading", { level: 1, name: "Configuración del perfil" })).toBeVisible();
   await expect(main(page).getByRole("link", { name: "Volver al panel" })).toHaveCount(0);
+});
+
+const contractSection = (page: Page) => main(page).getByRole("region", { name: "Contrato", exact: true });
+const insuranceSection = (page: Page) => main(page).getByRole("region", { name: "Póliza de seguro", exact: true });
+
+test("the contract is read, accepted once and drops out of the publish checklist", async ({ page }) => {
+  const state = await installProfileMocks(page, {
+    role: "company_owner", profile: { ...companyProfile },
+    contract: { accepted: false, accepted_at: null },
+  });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const section = contractSection(page);
+  await expect(section.getByRole("heading", { name: "Contrato de mandato de cobro con Amira" })).toBeVisible();
+  await expect(section.getByText("Versión 2026-11-29")).toBeVisible();
+  await expect(section.getByText("Borrador para la demo, no revisado por un abogado.")).toBeVisible();
+  await expect(section.getByRole("region", { name: "Texto del contrato" })).toContainText("10 % con IVA incluido");
+  await expect(main(page).getByRole("listitem")).toHaveText(["Aceptar el contrato vigente"]);
+
+  const accept = section.getByRole("button", { name: "Aceptar contrato" });
+  await expect(accept).toBeDisabled();
+  await section.getByRole("checkbox", { name: "He leído y acepto el contrato" }).check();
+  await accept.click();
+
+  await expect(section.getByText("Aceptado el 29-11-2026")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Aceptar contrato" })).toHaveCount(0);
+  expect(state.acceptBodies).toEqual([{ version: "2026-11-29" }]);
+  await expect(main(page).getByText("Falta para publicar tu perfil:")).toHaveCount(0);
+});
+
+test("a stale contract version shows the server message and reloads the text", async ({ page }) => {
+  await installProfileMocks(page, {
+    role: "independent_driver", profile: completeProfile, contract: { accepted: false, accepted_at: null },
+    acceptRejection: { status: 409, detail: "El contrato cambió. Recarga la página y vuelve a leerlo antes de aceptarlo." },
+  });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const section = contractSection(page);
+  await section.getByRole("checkbox", { name: "He leído y acepto el contrato" }).check();
+  await section.getByRole("button", { name: "Aceptar contrato" }).click();
+
+  await expect(section.getByRole("alert")).toHaveText("El contrato cambió. Recarga la página y vuelve a leerlo antes de aceptarlo.");
+});
+
+test("policies show their status chips and the expiry warning", async ({ page }) => {
+  await installProfileMocks(page, {
+    role: "company_owner", profile: companyProfile, expiresInDays: 20,
+    policies: [
+      { ...approvedPolicy, id: "p-pending", policy_number: "POL-PEND", status: "pending", counts: false },
+      { ...approvedPolicy, id: "p-ok", policy_number: "POL-OK" },
+      { ...approvedPolicy, id: "p-rej", policy_number: "POL-REJ", status: "rejected", rejection_reason: "PDF ilegible", counts: false },
+      { ...approvedPolicy, id: "p-old", policy_number: "POL-OLD", expired: true, counts: false },
+    ],
+  });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const section = insuranceSection(page);
+  await expect(section.getByText("Tu póliza vence en 20 días.")).toBeVisible();
+  await expect(section.getByRole("article", { name: "Póliza POL-PEND" })).toContainText("Pendiente de revisión");
+  await expect(section.getByRole("article", { name: "Póliza POL-OK" })).toContainText("Aprobada");
+  await expect(section.getByRole("article", { name: "Póliza POL-REJ" })).toContainText("Rechazada: PDF ilegible");
+  await expect(section.getByRole("article", { name: "Póliza POL-OLD" })).toContainText("Vencida");
+  await expect(section.getByRole("article", { name: "Póliza POL-OK" })).toContainText("Carga");
+
+  await section.getByRole("article", { name: "Póliza POL-OK" }).getByRole("button", { name: "Ver PDF" }).click();
+  await expect(section.getByRole("link", { name: "Abrir PDF" }).first())
+    .toHaveAttribute("href", "https://storage.example.test/poliza.pdf?token=signed");
+});
+
+test("without a counting policy the checklist asks for one and publishing stays disabled", async ({ page }) => {
+  await installProfileMocks(page, { role: "independent_driver", profile: completeProfile, policies: [] });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  await expect(main(page).getByRole("listitem")).toHaveText(["Póliza de seguro aprobada y vigente"]);
+  await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toBeDisabled();
+  await expect(insuranceSection(page).getByText("Aún no has subido ninguna póliza.")).toBeVisible();
+});
+
+test("a policy is uploaded as multipart and appears as pending review", async ({ page }) => {
+  const state = await installProfileMocks(page, { role: "company_owner", profile: companyProfile, policies: [] });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const section = insuranceSection(page);
+  await section.getByRole("button", { name: "Enviar póliza" }).click();
+  await expect(section.getByRole("alert")).toHaveText("Ingresa la aseguradora.");
+  expect(state.policyUploads).toHaveLength(0);
+
+  await section.getByLabel("Aseguradora").fill("Seguros Andes");
+  await section.getByLabel("Número de póliza").fill("POL-NEW");
+  await section.getByLabel("Tipo de cobertura").selectOption("carga");
+  await section.getByLabel("Monto asegurado (CLP)").fill("50000000");
+  await section.getByLabel("Vigencia desde").fill("2026-11-01");
+  await section.getByLabel("Vigencia hasta").fill("2027-11-01");
+  await section.getByLabel("PDF de la póliza").setInputFiles({
+    name: "poliza.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% demo"),
+  });
+  await section.getByRole("button", { name: "Enviar póliza" }).click();
+
+  await expect(section.getByRole("article", { name: "Póliza POL-NEW" })).toContainText("Pendiente de revisión");
+  expect(state.policyUploads).toHaveLength(1);
+  const upload = state.policyUploads[0];
+  expect(upload.contentType).toContain("multipart/form-data");
+  for (const part of ['name="insurer"', "Seguros Andes", 'name="coverage_type"', "carga", 'name="insured_amount"', "50000000", 'name="valid_to"', "2027-11-01", 'filename="poliza.pdf"', "%PDF-1.7"]) {
+    expect(upload.body).toContain(part);
+  }
+});
+
+test("a file that is not a PDF is refused in the browser", async ({ page }) => {
+  const state = await installProfileMocks(page, { role: "company_owner", profile: companyProfile, policies: [] });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  const section = insuranceSection(page);
+  await section.getByLabel("PDF de la póliza").setInputFiles({ name: "poliza.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html>no es pdf</html>") });
+  await section.getByRole("button", { name: "Enviar póliza" }).click();
+
+  await expect(section.getByRole("alert")).toHaveText("La póliza debe ser un archivo PDF.");
+  expect(state.policyUploads).toHaveLength(0);
+});
+
+test("an employed driver sees neither the contract nor the policy sections", async ({ page }) => {
+  await installProfileMocks(page, { role: "company_driver", profile: completeProfile });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  await expect(main(page).getByRole("heading", { level: 1, name: "Configuración del perfil" })).toBeVisible();
+  await expect(main(page).getByRole("heading", { name: "Contrato", exact: true })).toHaveCount(0);
+  await expect(main(page).getByRole("heading", { name: "Póliza de seguro" })).toHaveCount(0);
 });
