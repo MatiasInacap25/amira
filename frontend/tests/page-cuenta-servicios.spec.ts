@@ -387,3 +387,28 @@ test("provider service card route area selects the detail and its title remains 
   await page.mouse.click(routeArea!.x + 10, routeArea!.y + 10);
   await expect(page).toHaveURL(/\/cuenta\/servicios\/service-provider-1$/);
 });
+
+test("provider sees a back-to-panel link with a left arrow above the services heading", async ({ page }) => {
+  await mockProviderServices(page, async (_url, route) =>
+    route.fulfill({ json: { items: [providerService()], total: 1, limit: 20, offset: 0 } }),
+  );
+  await signInTo(page, "independent_driver");
+
+  const back = page.locator("main").getByRole("link", { name: "Volver al panel" });
+  await expect(back).toHaveAttribute("href", "/panel");
+  const backBox = await back.boundingBox();
+  const headingBox = await page.getByRole("heading", { level: 1, name: "Mis servicios" }).boundingBox();
+  expect(backBox!.y).toBeLessThan(headingBox!.y);
+  const arrow = await back.evaluate((el) => getComputedStyle(el, "::before").content);
+  expect(arrow).toContain("←");
+});
+
+test("customer services page has no link back to the provider panel", async ({ page }) => {
+  await mockCustomerServices(page, async (_url, route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 20, offset: 0 } }),
+  );
+  await signInTo(page, "client");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Mis servicios" })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Volver al panel" })).toHaveCount(0);
+});

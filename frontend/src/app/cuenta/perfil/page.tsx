@@ -73,6 +73,10 @@ export default function ProfileSettingsPage() {
       <MarketplaceHeader />
       <main className="marketplace-main lp-app customer-services-page" id="contenido">
         <div className="customer-services-wrap">
+          {/* Customers are sent to /servicios from the panel, so only provider roles get the way back. */}
+          {profileQuery.data?.role && profileQuery.data.role !== "client" && (
+            <Link className="auth-back-link" href="/panel">Volver al panel</Link>
+          )}
           <h1>Configuración del perfil</h1>
           {profileQuery.isPending && <p role="status">Cargando tu perfil…</p>}
           {profileQuery.error instanceof ProviderRequestAccessError && (

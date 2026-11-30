@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { MarketplaceSkeleton, PROVIDER_SERVICES_LAYOUT } from "@/components/marketplace/marketplace-skeleton";
 import { ServiceCard } from "@/components/marketplace/service-card";
-import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
 import {
   parseServiceResponse,
   requestProviderServices,
@@ -131,22 +130,6 @@ export function ProviderServicesBody() {
           {servicesQuery.isFetchingNextPage ? "Cargando…" : "Cargar más servicios"}
         </button>
       )}
-    </>
-  );
-}
-
-/** Provider view of "Mis servicios" at /cuenta/servicios: page chrome around the shared list body. */
-export function ProviderServicesView() {
-  return (
-    <>
-      <MarketplaceHeader />
-      <main className="marketplace-main lp-app customer-services-page" id="contenido">
-        <div className="customer-services-wrap">
-          <h1>Mis servicios</h1>
-          <ProviderServicesBody />
-        </div>
-      </main>
-      <MarketplaceFooter />
     </>
   );
 }

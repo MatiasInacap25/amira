@@ -324,6 +324,7 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
       <MarketplaceHeader />
       <main className="marketplace-main lp-app customer-services-page" id="contenido">
         <div className="customer-services-wrap">
+          {provider && <Link className="auth-back-link" href="/panel">Volver al panel</Link>}
           <Link className="account-service-back" href={LIST_HREF}>
             <ArrowLeft aria-hidden="true" size={15} /> Volver a mis servicios
           </Link>
