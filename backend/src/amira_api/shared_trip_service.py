@@ -1,14 +1,15 @@
 """Shared trips: publishing a paid service as a trip, closing it, and linking a paid join request at payment.
 
 A trip is a route (origin stop, destination stop) with one vehicle and its driver. Every service on the trip must have
-a trip vehicle, so publishing always assigns one. Capacity is not calculated: the provider decides per request, and
-closing the trip only stops new requests. Services already linked, or already accepted when the trip closes, stay linked.
+a trip vehicle. Publishing snapshots its capacity; linked services snapshot their dimensions. Closing the trip only
+stops new requests. Services already linked, or already accepted when the trip closes, stay linked.
 """
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from amira_api.driver_verification import is_driver_verified
@@ -21,6 +22,42 @@ _RENUMBER_OFFSET = 1000
 
 class SharedTripConflict(Exception):
     """The trip or service is not in a state that allows the operation. The message is user-facing Spanish."""
+
+
+class SharedTripCapacityConflict(SharedTripConflict):
+    """The requested load cannot safely be added to the trip."""
+
+
+def remaining_capacity_query():
+    active_services = (
+        select(
+            Servicio.trip_id.label("trip_id"),
+            func.sum(Servicio.reserved_weight).label("weight"),
+            func.sum(Servicio.reserved_volume).label("volume"),
+        )
+        .where(Servicio.status != "cancelled", Servicio.trip_id.is_not(None))
+        .group_by(Servicio.trip_id)
+        .subquery()
+    )
+    return active_services, (
+        (Viaje.total_weight - func.coalesce(active_services.c.weight, 0)).label("remaining_weight"),
+        (Viaje.total_volume - func.coalesce(active_services.c.volume, 0)).label("remaining_volume"),
+    )
+
+
+def require_trip_capacity(session: Session, trip_id: UUID, weight: Decimal | None, volume: Decimal | None) -> None:
+    loads, remaining = remaining_capacity_query()
+    available_weight, available_volume = session.execute(
+        select(*remaining).select_from(Viaje).outerjoin(loads, loads.c.trip_id == Viaje.id).where(Viaje.id == trip_id)
+    ).one()
+    if available_weight is None or available_volume is None:
+        # Trips published before capacity snapshots keep their original join behavior.
+        return
+    if weight is None or volume is None or weight <= 0 or volume <= 0 or weight > available_weight or volume > available_volume:
+        raise SharedTripCapacityConflict(
+            f"La carga no cabe en el viaje compartido. Quedan {available_weight.normalize():f} kg y "
+            f"{available_volume.normalize():f} m³."
+        )
 
 
 def provider_drivers_query(profile_id: UUID, owner_account_id: UUID):
@@ -64,7 +101,18 @@ def publish_shared_trip(
     if not is_driver_verified(session, driver.user_id):
         raise SharedTripConflict("El conductor debe tener sus certificados verificados para publicar el viaje.")
 
+    if vehicle.maximum_weight is None or vehicle.maximum_volume is None:
+        raise SharedTripConflict("Completa el peso y volumen del vehículo para publicar un viaje compartido.")
+
+    weight, volume = form.estimated_weight, form.estimated_volume
+    if weight is None or volume is None or weight <= 0 or volume <= 0:
+        raise SharedTripCapacityConflict("El servicio necesita peso y volumen estimados para publicar el viaje.")
+    if weight > vehicle.maximum_weight or volume > vehicle.maximum_volume:
+        raise SharedTripCapacityConflict("El peso o volumen del servicio supera la capacidad del vehículo.")
+
     trip = Viaje(
+        total_weight=vehicle.maximum_weight,
+        total_volume=vehicle.maximum_volume,
         id=uuid4(),
         profile_id=service.profile_id,
         registered_at=now,
@@ -85,6 +133,7 @@ def publish_shared_trip(
     session.add_all([origin_stop, destination_stop])
     session.flush()
 
+    service.reserved_weight, service.reserved_volume = weight, volume
     service.trip_id = trip.id
     service.vehicle_id = vehicle.id
     service.pickup_stop_id = origin_stop.id
@@ -105,6 +154,8 @@ def link_join_request_stops(
     pickup_address: str,
     delivery_address: str,
     is_exclusive: bool,
+    weight: Decimal | None = None,
+    volume: Decimal | None = None,
 ) -> tuple[Viaje, Vehiculo, ParadaViaje, ParadaViaje]:
     """Insert the joined service's pickup and delivery stops before the trip destination, under the trip row lock.
 
@@ -126,6 +177,7 @@ def link_join_request_stops(
     ).scalars().all()
     if len(stops) < 2:
         raise SharedTripConflict("El viaje compartido no tiene paradas de origen y destino; el pago no se aplicó.")
+    require_trip_capacity(session, trip.id, weight, volume)
     vehicle = session.get(Vehiculo, assignment.vehicle_id)
 
     route_before, destination_stop = stops[:-1], stops[-1]

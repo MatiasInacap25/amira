@@ -177,7 +177,7 @@ def seed(db):
     db.execute('INSERT INTO "Conductor" ("ID", "ID_user", "ID_perfil", "Tipo_Conductor") VALUES (%s,%s,%s,%s)', (driver, actors["driver"]["id"], actors["owner"]["profile"], driver_type))
     actors["driver"]["driver"] = str(driver)
     vehicle = uuid4()
-    db.execute('INSERT INTO "Vehiculo" ("ID", "ID_Perfil", "Patente", "Marca", "Modelo", "Imagen_Storage_Key") VALUES (%s,%s,\'BB1234\',\'Test\',\'Truck\',\'blackbox/private.jpg\')', (vehicle, actors["owner"]["profile"]))
+    db.execute('INSERT INTO "Vehiculo" ("ID", "ID_Perfil", "Patente", "Marca", "Modelo", "Imagen_Storage_Key", "Peso_maximo", "Volumen_maximo") VALUES (%s,%s,\'BB1234\',\'Test\',\'Truck\',\'blackbox/private.jpg\', 100, 4)', (vehicle, actors["owner"]["profile"]))
     actors["vehicle"] = str(vehicle)
     return actors
 
@@ -208,7 +208,7 @@ def request_body(seed):
             "originCommuneCode": "13101", "destinationCommuneCode": "05101",
             "origin": "Pickup street 123", "destination": "Delivery street 456",
             "requestedAt": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
-            "description": "Furniture transport", "acceptsSharing": True}
+            "description": "Furniture transport", "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1}
 
 
 @pytest.fixture

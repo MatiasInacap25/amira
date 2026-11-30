@@ -282,6 +282,7 @@ class Vehiculo(Base):
     __table_args__ = (
         Index("uq_vehiculo_patente_normalizada", func.lower(func.btrim(text('"Patente"'))), unique=True),
         CheckConstraint('"Año" IS NULL OR "Año" BETWEEN 1886 AND 2200', name="ck_vehiculo_year_range"),
+        CheckConstraint('"Volumen_maximo" IS NULL OR "Volumen_maximo" > 0', name="ck_vehiculo_max_volume_positive"),
         CheckConstraint('"Peso_maximo" IS NULL OR "Peso_maximo" > 0', name="ck_vehiculo_max_weight_positive"),
     )
 
@@ -293,6 +294,7 @@ class Vehiculo(Base):
     brand: Mapped[str] = mapped_column("Marca", String(80), nullable=False)
     model: Mapped[str] = mapped_column("Modelo", String(100), nullable=False)
     year: Mapped[int | None] = mapped_column("Año", SmallInteger)
+    maximum_volume: Mapped[Decimal | None] = mapped_column("Volumen_maximo", Numeric(12, 3))
     maximum_weight: Mapped[Decimal | None] = mapped_column("Peso_maximo", Numeric(12, 2))
     registered_at: Mapped[datetime] = mapped_column("fecha_registro", DateTime(timezone=True), nullable=False, server_default=func.now())
     image_storage_key: Mapped[str] = mapped_column("Imagen_Storage_Key", String(512), nullable=False)
@@ -477,6 +479,9 @@ class Cotizacion(Base):
 
 class Servicio(Base):
     __tablename__ = "Servicio"
+
+    reserved_weight: Mapped[Decimal | None] = mapped_column("Peso_Reservado", Numeric(12, 2))
+    reserved_volume: Mapped[Decimal | None] = mapped_column("Volumen_Reservado", Numeric(12, 3))
     __table_args__ = (
         UniqueConstraint("ID_Formulario", name="uq_service_form"),
         UniqueConstraint("ID", "ID_Cotizacion_Aceptada", name="uq_service_id_accepted_quote"),
@@ -611,6 +616,9 @@ class ServicioUbicacion(Base):
 
 class Viaje(Base):
     __tablename__ = "Viaje"
+
+    total_weight: Mapped[Decimal | None] = mapped_column("Peso_Total", Numeric(12, 2))
+    total_volume: Mapped[Decimal | None] = mapped_column("Volumen_Total", Numeric(12, 3))
 
     id: Mapped[UUID] = mapped_column("ID", Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
     profile_id: Mapped[UUID] = mapped_column("ID_Perfil", ForeignKey("Perfil.ID", ondelete="RESTRICT"), nullable=False, index=True)

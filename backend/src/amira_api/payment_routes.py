@@ -258,7 +258,7 @@ def complete_simulated_payment(
         raise HTTPException(status_code=400, detail="El enlace de pago no es válido o expiró.")
 
     status = "approved" if payload.approve else "rejected"
-    if payment.checkout_used_at is not None and payment.status == status:
+    if payment.checkout_used_at is not None and (payment.status == status or (status == "approved" and payment.status == "refunded")):
         # A retry of a decision already applied to this payment returns the stored result.
         return _result(session, payment)
     try:

@@ -21,7 +21,7 @@ type Props = {
   selectedServiceId: string;
   onClose: () => void;
   // Set when the customer joins a shared trip: origin and destination become the pickup and delivery along its route.
-  requestedTrip?: { tripId: string; origin: string; destination: string } | null;
+  requestedTrip?: { tripId: string; origin: string; destination: string; remainingCapacity?: string; totalCapacity?: string } | null;
 };
 
 type AttachedPhoto = { file: File; previewUrl: string };
@@ -44,6 +44,8 @@ const schedulePairingMessage = "Indica la fecha y la hora deseadas, o deja ambas
 export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, requestedTrip = null }: Props) {
   const joiningTrip = requestedTrip !== null;
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [acceptsSharing, setAcceptsSharing] = useState(false);
+  const requiresCapacity = joiningTrip || acceptsSharing;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -149,7 +151,7 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
       // The measures input was removed; the API field stays for legacy rows.
       cargoMeasurements: null,
       // A join request already means the customer accepts sharing, so the question is not asked in that mode.
-      acceptsSharing: joiningTrip || String(form.get("acceptsSharing") ?? "false") === "true",
+      acceptsSharing: requiresCapacity,
       // Only a join request carries the trip; a normal quote request never sends the field.
       ...(requestedTrip ? { requestedTripId: requestedTrip.tripId } : {}),
     };
@@ -181,6 +183,10 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
         if (response.status === 401) setError("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
         else if (response.status === 403) setError("Esta cuenta no puede enviar solicitudes de cotización.");
         else if (response.status === 404) setError("El servicio ya no está disponible. Actualiza el perfil e inténtalo nuevamente.");
+        else if (joiningTrip && response.status === 409) {
+          const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+          setError(typeof body?.detail === "string" ? body.detail : "Este viaje compartido ya no está disponible.");
+        }
         else if (response.status === 422) setError("Revisa los datos de origen, destino y carga.");
         else setError("No pudimos enviar la solicitud. Inténtalo nuevamente.");
         return;
@@ -217,6 +223,8 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
           {requestedTrip && (
             <p className="quote-request-note">Viaje: {requestedTrip.origin} a {requestedTrip.destination}. Indica dónde recogemos y entregamos tu carga a lo largo de la ruta. El transportista decide si la incorpora.</p>
           )}
+          {requestedTrip?.remainingCapacity && <p className="quote-request-note">Disponible: {requestedTrip.remainingCapacity}</p>}
+          {requestedTrip?.totalCapacity && <p className="quote-request-note">Capacidad total: {requestedTrip.totalCapacity}</p>}
         </div>
         <button aria-label="Cerrar solicitud" className="quote-dialog-close" disabled={busy} onClick={onClose} type="button">×</button>
       </div>
@@ -240,7 +248,7 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
             <>
               <label className="marketplace-field" htmlFor="quote-accepts-sharing">
                 <span>¿Aceptas compartir el vehículo con otro cliente?</span>
-                <select aria-describedby="quote-accepts-sharing-hint" defaultValue="false" id="quote-accepts-sharing" name="acceptsSharing">
+                <select aria-describedby="quote-accepts-sharing-hint" id="quote-accepts-sharing" name="acceptsSharing" onChange={(event) => setAcceptsSharing(event.target.value === "true")} value={String(acceptsSharing)}>
                   <option value="false">No</option>
                   <option value="true">Sí</option>
                 </select>
@@ -269,8 +277,8 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
             <label className="marketplace-field" htmlFor="quote-destination-address"><span>{joiningTrip ? "Dirección de entrega" : "Dirección de destino"}</span><input autoComplete="street-address" id="quote-destination-address" maxLength={300} name="destination" required /></label>
             <label className="marketplace-field" htmlFor="quote-date"><span>Fecha deseada</span><input aria-invalid={scheduleError ? true : undefined} id="quote-date" min={localDateToday()} name="requestedDate" onChange={() => setScheduleError("")} type="date" /></label>
             <label className="marketplace-field" htmlFor="quote-time"><span>Hora deseada</span><input aria-invalid={scheduleError ? true : undefined} id="quote-time" name="requestedTime" onChange={() => setScheduleError("")} type="time" /></label>
-            <label className="marketplace-field" htmlFor="quote-weight"><span>Peso estimado (kg) (opcional)</span><input id="quote-weight" min="0" name="estimatedWeight" step="0.01" type="number" /></label>
-            <label className="marketplace-field" htmlFor="quote-volume"><span>Volumen estimado (m³) (opcional)</span><input id="quote-volume" min="0" name="estimatedVolume" step="0.001" type="number" /></label>
+            <label className="marketplace-field" htmlFor="quote-weight"><span>Peso estimado (kg){!requiresCapacity && " (opcional)"}</span><input id="quote-weight" min={requiresCapacity ? "0.01" : "0"} name="estimatedWeight" required={requiresCapacity} step="0.01" type="number" /></label>
+            <label className="marketplace-field" htmlFor="quote-volume"><span>Volumen estimado (m³){!requiresCapacity && " (opcional)"}</span><input id="quote-volume" min={requiresCapacity ? "0.001" : "0"} name="estimatedVolume" required={requiresCapacity} step="0.001" type="number" /></label>
           </div>
           {scheduleError && <p className="marketplace-field-error" id="quote-schedule-error" role="alert">{scheduleError}</p>}
           <label className="marketplace-field" htmlFor="quote-description"><span>Detalles de la solicitud</span><textarea id="quote-description" maxLength={4000} name="description" rows={4} /></label>

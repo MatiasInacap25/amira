@@ -66,6 +66,10 @@ export type SharedRoute = {
   destinationCommuneCode?: string | null;
   departureAt?: string | null;
   stops?: SharedRouteStop[] | null;
+  totalWeight?: number | null;
+  totalVolume?: number | null;
+  remainingWeight?: number | null;
+  remainingVolume?: number | null;
 };
 
 export type ProviderProfile = {

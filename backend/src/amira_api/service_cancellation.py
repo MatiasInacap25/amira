@@ -52,9 +52,14 @@ def approved_refundable_payment(session: Session, service: Servicio) -> Pago:
 
 
 def record_simulated_refund(session: Session, service: Servicio, payment: Pago, amount: Decimal, now, *, claim_id: UUID | None = None) -> None:
+    key = f"service:{service.id}:cancellation" if claim_id is None else f"claim:{claim_id}:refund"
+    record_simulated_payment_refund(session, payment, amount, now, key=key, claim_id=claim_id)
+
+
+def record_simulated_payment_refund(session: Session, payment: Pago, amount: Decimal, now,
+                                    *, key: str, claim_id: UUID | None = None) -> None:
     if amount <= 0:
         return
-    key = f"service:{service.id}:cancellation" if claim_id is None else f"claim:{claim_id}:refund"
     session.add(Reembolso(
         id=uuid4(), payment_id=payment.id, provider=SIMULATED_PROVIDER_NAME,
         provider_refund_id=f"sim_{key}", idempotency_key=key, claim_id=claim_id,

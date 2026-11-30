@@ -13,6 +13,7 @@ from amira_api.auth import AuthenticatedUser, get_current_user
 from amira_api.db import get_db_session
 from amira_api.driver_verification import is_driver_verified
 from amira_api.moderation import require_unsuspended_provider
+from amira_api.shared_trip_service import SharedTripCapacityConflict, remaining_capacity_query, require_trip_capacity
 from amira_api.models import (
     Chat,
     ChatParticipante,
@@ -264,6 +265,18 @@ def create_service_request(
                 "type": "value_error",
             }],
         )
+    if payload.accepts_sharing or payload.requested_trip_id is not None:
+        errors = [
+            {"loc": ["body", field], "msg": message, "type": "value_error"}
+            for field, value, message in (
+                ("estimatedWeight", payload.estimated_weight, "Ingresa un peso estimado mayor que cero (kg)."),
+                ("estimatedVolume", payload.estimated_volume, "Ingresa un volumen estimado mayor que cero (m³)."),
+            )
+            if value is None or value <= 0
+        ]
+        if errors:
+            raise HTTPException(422, errors)
+
     if payload.requested_trip_id is not None:
         trip = session.execute(
             select(Viaje.id, Viaje.profile_id, Viaje.is_published, Viaje.accepts_requests).where(
@@ -274,6 +287,11 @@ def create_service_request(
             raise HTTPException(status_code=404, detail="Viaje compartido no encontrado.")
         if not trip.is_published or not trip.accepts_requests:
             raise HTTPException(status_code=409, detail="Este viaje compartido no acepta solicitudes.")
+
+        try:
+            require_trip_capacity(session, trip.id, payload.estimated_weight, payload.estimated_volume)
+        except SharedTripCapacityConflict as error:
+            raise HTTPException(409, str(error)) from None
 
     request = FormularioServicio(
         id=uuid4(),
@@ -685,6 +703,14 @@ def list_services(
     return PublicServicePage(items=items, total=total, limit=limit, offset=offset)
 
 
+def _public_trip_filters():
+    return [
+        Viaje.is_published.is_(True),
+        Viaje.accepts_requests.is_(True),
+        Viaje.profile_id.in_(select(Perfil.id).where(Perfil.public_activated_at.is_not(None), Perfil.suspended_at.is_(None))),
+    ]
+
+
 @router.get("/shared-routes", response_model=PublicSharedRoutePage)
 def list_shared_routes(
     session: Annotated[Session, Depends(get_db_session)],
@@ -721,11 +747,7 @@ def list_shared_routes(
             ],
         )
 
-    filters = [
-        Viaje.is_published.is_(True),
-        Viaje.accepts_requests.is_(True),
-        Viaje.profile_id.in_(select(Perfil.id).where(Perfil.public_activated_at.is_not(None), Perfil.suspended_at.is_(None))),
-    ]
+    filters = _public_trip_filters()
     if origin_commune_code:
         filters.append(Viaje.origin_commune_code == origin_commune_code)
     if destination_commune_code:
@@ -735,6 +757,18 @@ def list_shared_routes(
     if departure_to:
         filters.append(Viaje.departure_at <= departure_to)
 
+    return _public_shared_routes(session, filters, limit=limit, offset=offset)
+
+
+@router.get("/shared-routes/{trip_id}", response_model=PublicSharedRoute)
+def read_shared_route(trip_id: UUID, session: Annotated[Session, Depends(get_db_session)]) -> PublicSharedRoute:
+    page = _public_shared_routes(session, [*_public_trip_filters(), Viaje.id == trip_id], limit=1, offset=0)
+    if not page.items:
+        raise HTTPException(404, "Viaje compartido no encontrado.")
+    return page.items[0]
+
+
+def _public_shared_routes(session: Session, filters, *, limit: int, offset: int) -> PublicSharedRoutePage:
     origin_commune = aliased(Commune)
     destination_commune = aliased(Commune)
     origin_region = aliased(Region)
@@ -742,8 +776,10 @@ def list_shared_routes(
     total = session.execute(
         select(func.count()).select_from(Viaje).where(*filters)
     ).scalar_one()
+    loads, remaining = remaining_capacity_query()
     rows = session.execute(
         select(
+            Viaje.total_weight, Viaje.total_volume, *remaining,
             Viaje.id.label("trip_id"),
             Viaje.profile_id.label("profile_id"),
             case(
@@ -757,6 +793,7 @@ def list_shared_routes(
             Viaje.destination_commune_code.label("destination_commune_code"),
             Viaje.departure_at.label("departure_at"),
         )
+        .outerjoin(loads, loads.c.trip_id == Viaje.id)
         .join(Perfil, Perfil.id == Viaje.profile_id)
         .join(Usuario, Usuario.id == Perfil.owner_user_id)
         .outerjoin(origin_commune, origin_commune.code == Viaje.origin_commune_code)
