@@ -550,6 +550,7 @@ class Servicio(Base):
     delivery_evidence_key: Mapped[str | None] = mapped_column("Referencia_Entrega_Privada", String(512))
 
     cancelled_at: Mapped[datetime | None] = mapped_column("Fecha_Cancelacion", DateTime(timezone=True))
+    cancellation_simulated: Mapped[bool | None] = mapped_column("Reembolso_Cancelacion_Simulado", Boolean)
     cancelled_by: Mapped[str | None] = mapped_column("Cancelado_Por", String(20))
     cancellation_refunded_amount: Mapped[Decimal | None] = mapped_column("Monto_Devuelto_Cancelacion", Numeric(18, 4))
     cancellation_retained_amount: Mapped[Decimal | None] = mapped_column("Monto_Retenido_Cancelacion", Numeric(18, 4))
@@ -737,6 +738,8 @@ class Reembolso(Base):
     payment_id: Mapped[UUID] = mapped_column("ID_Pago", ForeignKey("Pago.ID", ondelete="RESTRICT"), nullable=False, index=True)
     claim_id: Mapped[UUID | None] = mapped_column("ID_Reclamo", ForeignKey("Reclamo.ID", ondelete="RESTRICT"), index=True)
     provider: Mapped[str] = mapped_column("Proveedor", String(80), nullable=False)
+    captured_payment_id: Mapped[str | None] = mapped_column("ID_Pago_Capturado", String(200))
+    failure_reason: Mapped[str | None] = mapped_column("Motivo_Fallo", String(80))
     provider_refund_id: Mapped[str] = mapped_column("ID_Reembolso_Proveedor", String(200), nullable=False)
     idempotency_key: Mapped[str] = mapped_column("Clave_Idempotencia", String(200), nullable=False)
     amount: Mapped[Decimal] = mapped_column("Monto", Numeric(18, 4), nullable=False)

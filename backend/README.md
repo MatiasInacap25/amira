@@ -214,7 +214,7 @@ Ownership uses the verified JWT and the provider-profile helper of the other pro
 - `GET /api/shared-routes` and `GET /api/shared-routes/{tripId}` expose `totalWeight`, `totalVolume`, `remainingWeight`, and `remainingVolume`.
 - `GET /api/provider/services/{serviceId}` (provider detail) carries `sharedTripId`: the trip the service is linked to, or `null` when it has none. Customers always get `null`; the field is read-only and changes no other behavior.
 
-Payment of a join request (`payment_service.confirm_payment`) runs in the same transaction as the approval. It locks the trip row, rechecks remaining capacity, inserts the pickup and delivery stops before the destination, renumbers the route `1..n` in two phases to keep `(trip, order)` unique, and links the new service with the trip, the trip vehicle and its stops. Closing the trip does not block a request already accepted. If the load no longer fits, no service or stops are created. A simulated payment is refunded; a captured Mercado Pago payment preserves its approval evidence for manual review.
+Payment of a join request (`payment_service.confirm_payment`) runs in the same transaction as the approval. It locks the trip row, rechecks remaining capacity, inserts the pickup and delivery stops before the destination, renumbers the route `1..n` in two phases to keep `(trip, order)` unique, and links the new service with the trip, the trip vehicle and its stops. Closing the trip does not block a request already accepted. If the load no longer fits, no service or stops are created. The captured payment is refunded through its provider. A failure leaves the approval evidence and a retryable refund record for administrators; it never links the service.
 
 ## Driver verification
 
@@ -335,7 +335,7 @@ A local in-memory Storage fake accepts uploads and signed-URL requests; it does
 not prove Supabase bucket policies, real signed-URL expiry or production delivery.
 Specifications and the live `/openapi.json` are the oracle.
 
-### Service cancellation (simulated refunds)
+### Service cancellation and payment refunds
 
 `POST /api/customer/services/{serviceId}/cancel` and
 `POST /api/provider/services/{serviceId}/cancel` take no body and return the updated
@@ -345,14 +345,29 @@ The detail exposes `canCancel` and an optional `cancellation` summary containing
 `cancelledAt`, `cancelledBy`, `refundedAmount`, `retainedAmount`, `currency`, and
 `simulated`. The service remains visible with status `cancelled`.
 
-Provider cancellation refunds 100% of the approved payment. Customer cancellation
-retains 10% and refunds the remaining 90%. Retention is rounded half up at the
-persisted four-decimal precision; refund equals payment minus retention. Retention
-is recorded only, not paid automatically to a beneficiary. Refund records and the
-service transition are committed atomically, and retries preserve the original
-actor and refund rather than issuing another refund. Only simulated CLP payments
-are supported: no money is transferred; unsupported providers return 503 without
-changing the service. Missing or ambiguous approved payments return 409.
+Provider or admin cancellation refunds 100% of the approved payment. Customer
+cancellation retains 10% and refunds the remainder. The simulator retains its
+four-decimal precision; for Mercado Pago, round the retained amount half up to
+whole CLP (10,001 CLP → 1,000 retained, 9,001 refunded). Retention is recorded
+only, not paid automatically to a beneficiary.
+
+The Mercado Pago adapter uses the [official payment refund endpoint](https://www.mercadopago.cl/developers/en/reference/online-payments/checkout-pro-preferences/create-refund/post):
+a captured payment ID (not the checkout preference), an explicit refund amount,
+and a deterministic `X-Idempotency-Key`. For customer/provider cancellation,
+admin cancellation and refunds, customer claim resolution, and shared-trip
+capacity conflicts, an external refund intent is committed before the call.
+The confirmed refund and service/payment transition commit together. On failure,
+the intent keeps a bounded failure reason and the same key and capture are used
+for retries. Until resolved, a failed or pending cancellation refund blocks
+service start. Definitive rejections release that block. Accepted pending refunds
+are rechecked by refund ID without resubmitting the original POST. If a captured transaction cannot be identified unambiguously,
+the API refuses the refund rather than choosing a charge.
+
+Administrators may retry a failed cancellation or shared-trip refund from the
+payment action, or a failed claim refund from the claim action. A cancellation
+retry preserves the original refund amount. Simulation remains atomic and
+does not transfer money; its existing environment rules are unchanged.
+Apply additive migration `20261130_0002` before deploying.
 
 Cancelling one service preserves its shared trip, stops, assignments and other
 customers' services; closing the trip to requests remains a separate action.

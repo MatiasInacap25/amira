@@ -80,6 +80,25 @@ def get_payment_provider(settings: AppSettings) -> PaymentProvider:
     return _simulated_provider(settings, not_found_outside_dev=False)
 
 
+def refund_provider_resolver(settings: Settings, *, require_simulator_env: bool = False):
+    def resolve(name: str):
+        if name == SIMULATED_PROVIDER_NAME:
+            # Legacy cancellation only records a simulated refund; it cannot initiate checkout.
+            if require_simulator_env and not _simulator_enabled(settings):
+                raise HTTPException(503, "El reembolso simulado no está habilitado.")
+            return SimulatedPaymentProvider
+        if name != "mercado_pago":
+            raise HTTPException(503, "El proveedor del reembolso no está disponible.")
+        try:
+            provider = get_payment_provider(settings)
+        except HTTPException:
+            raise HTTPException(503, "El proveedor del reembolso no está disponible.") from None
+        if provider.name != name:
+            raise HTTPException(503, "El proveedor del reembolso no está disponible.")
+        return provider
+    return resolve
+
+
 def get_simulated_provider(settings: AppSettings) -> SimulatedPaymentProvider:
     """The simulated checkout endpoints do not exist outside development."""
     return _simulated_provider(settings, not_found_outside_dev=True)

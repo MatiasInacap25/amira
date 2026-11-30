@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from amira_api.models import Chat, Cotizacion, Pago, Servicio, PaymentProviderTransaction
 from amira_api.payment_provider import SIMULATED_PROVIDER_NAME, PaymentProvider
-from amira_api.service_cancellation import record_simulated_payment_refund
+from amira_api.refund_service import execute_refund, trip_refund_key
 from amira_api.quotation_service import PENDING, chat_is_settled, effective_status
 from amira_api.realtime import ChatEventKind, publish_chat_event
 from amira_api.shared_trip_service import SharedTripCapacityConflict, SharedTripConflict, link_join_request_stops
@@ -177,10 +177,12 @@ def confirm_payment(
                 volume=form.estimated_volume,
             )
         except SharedTripConflict as error:
-            if isinstance(error, SharedTripCapacityConflict) and provider.name == SIMULATED_PROVIDER_NAME:
-                record_simulated_payment_refund(
-                    session, payment, payment.amount, now, key=f"payment:{payment.id}:shared-trip-capacity"
-                )
+            capture_id = payment.provider_payment_id if provider.name == SIMULATED_PROVIDER_NAME else provider_transaction_id
+            if isinstance(error, SharedTripCapacityConflict) and capture_id and provider.name in {SIMULATED_PROVIDER_NAME, "mercado_pago"}:
+                # A failed external refund leaves a captured payment for admin retry, never a new service.
+                payment.status = APPROVED
+                execute_refund(session, provider, payment, payment.amount, now=now,
+                               key=trip_refund_key(payment.id), captured_payment_id=capture_id)
                 payment.status = REFUNDED
                 session.commit()
                 session.refresh(payment)

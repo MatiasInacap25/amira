@@ -50,7 +50,7 @@ class ServiceCancellation(PublicResponse):
     refunded_amount: float
     retained_amount: float
     currency: Literal["CLP"] = "CLP"
-    simulated: Literal[True] = True
+    simulated: bool = True
 
 
 class AmountBreakdownView(PublicResponse):

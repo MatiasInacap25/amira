@@ -46,10 +46,10 @@ export function ServiceCancellation({ service, pending, onCancel }: {
       <h2 id="service-cancellation-title" ref={summaryTitle} tabIndex={-1}>Cancelación del servicio</h2>
       <p>Cancelado por {cancellation.cancelledBy === "admin" ? "administración" : cancellation.cancelledBy === "customer" ? "el cliente" : "el prestador"} el {formatServiceDateTime(cancellation.cancelledAt)}.</p>
       <dl className="account-service-detail-facts">
-        <div><dt>Reembolso simulado al cliente</dt><dd>{refundFormatter.format(cancellation.refundedAmount)}</dd></div>
+        <div><dt>{cancellation.simulated ? "Reembolso simulado al cliente" : "Reembolso al cliente"}</dt><dd>{refundFormatter.format(cancellation.refundedAmount)}</dd></div>
         <div><dt>Adelanto retenido</dt><dd>{refundFormatter.format(cancellation.retainedAmount)}</dd></div>
       </dl>
-      <p className="account-service-hint">No se mueve dinero real. El viaje compartido y los servicios de otros clientes no se cancelan.</p>
+      <p className="account-service-hint">{cancellation.simulated && "No se mueve dinero real. "}El viaje compartido y los servicios de otros clientes no se cancelan.</p>
     </section>
   );
 
@@ -64,7 +64,6 @@ export function ServiceCancellation({ service, pending, onCancel }: {
           <p>{customer
             ? "Se devolverá el 90 % del total al cliente y se retendrá el 10 % como adelanto."
             : "Se devolverá el 100 % del total al cliente, sin retención."}</p>
-          <p>El reembolso es simulado: no se mueve dinero real.</p>
           <p>El viaje compartido y los servicios de otros clientes no se cancelan.</p>
           <div className="account-service-actions">
             <button className="button button-primary" disabled={pending} onClick={() => void confirm()} type="button">{pending ? "Cancelando…" : "Confirmar cancelación"}</button>
