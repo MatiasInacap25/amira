@@ -672,3 +672,26 @@ if (process.env.AMIRA_PROVIDER_TAX_SCREENSHOT_DIR) {
     }
   });
 }
+
+for (const role of ["independent_driver", "company_owner", "company_driver"] as const) {
+  test(`${role} sees a "Volver al panel" link to /panel above the profile heading`, async ({ page }) => {
+    await installProfileMocks(page, { role, profile: completeProfile });
+    await signIn(page);
+    await page.goto("/cuenta/perfil");
+
+    const back = main(page).getByRole("link", { name: "Volver al panel" });
+    await expect(back).toHaveAttribute("href", "/panel");
+    const backBox = await back.boundingBox();
+    const headingBox = await main(page).getByRole("heading", { level: 1 }).boundingBox();
+    expect(backBox!.y).toBeLessThan(headingBox!.y);
+  });
+}
+
+test("a customer profile has no link back to the provider panel", async ({ page }) => {
+  await installProfileMocks(page, { role: "client", profile: completeProfile });
+  await signIn(page);
+  await page.goto("/cuenta/perfil");
+
+  await expect(main(page).getByRole("heading", { level: 1, name: "Configuración del perfil" })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "Volver al panel" })).toHaveCount(0);
+});
