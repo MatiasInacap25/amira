@@ -53,7 +53,7 @@ class ProviderProfileView(BaseModel):
     commune_code: str | None
     service_type_ids: list[UUID]
     published: bool
-    missing: list[Literal["description", "commune", "service_types", "driver_verification", "tax_verification", "contract", "insurance"]]
+    missing: list[Literal["description", "commune", "service_types", "driver_verification", "tax_verification", "boleta_enablement", "contract", "insurance"]]
 
 
 TaxReviewStatus = Literal["pending", "verified", "rejected"]
@@ -66,6 +66,7 @@ TAX_FIELD_MESSAGES = {
     "tax_commune_code": "Selecciona una comuna tributaria válida.",
     "activity_start_date": "Ingresa una fecha de inicio de actividades válida y no futura.",
     "declares_active_activities": "Debes declarar que tienes inicio de actividades vigente en el SII.",
+    "boleta_enabled_declared": "Debes declarar que estás habilitado para emitir boleta electrónica en el SII.",
 }
 
 
@@ -79,6 +80,7 @@ class ProviderTaxDataUpdate(BaseModel):
     tax_commune_code: str = Field(pattern=COMMUNE_CODE_PATTERN)
     activity_start_date: date
     declares_active_activities: Literal[True]
+    boleta_enabled_declared: Literal[True]
 
     @field_validator("activity_start_date", mode="before")
     @classmethod
@@ -87,7 +89,7 @@ class ProviderTaxDataUpdate(BaseModel):
             raise ValueError("Expected an ISO calendar date.")
         return date.fromisoformat(value)
 
-    @field_validator("declares_active_activities", mode="before")
+    @field_validator("declares_active_activities", "boleta_enabled_declared", mode="before")
     @classmethod
     def _explicit_true_only(cls, value: object) -> bool:
         if value is not True:
@@ -104,6 +106,8 @@ class ProviderTaxDataView(BaseModel):
     tax_commune_code: str | None
     activity_start_date: date | None
     declares_active_activities: bool
+    boleta_enabled_declared: bool
+    boleta_enabled_declared_at: datetime | None
     status: TaxReviewStatus | None
     rejection_reason: str | None
     reviewed_at: datetime | None

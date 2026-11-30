@@ -26,6 +26,10 @@ test("pending tax review has the required publish checklist label", () => {
   assert.deepEqual(missingProfileLabels(["tax_verification"]), ["Datos tributarios verificados"]);
 });
 
+test("missing boleta enablement has a Spanish publish checklist label", () => {
+  assert.deepEqual(missingProfileLabels(["boleta_enablement"]), ["Declarar habilitación de boleta electrónica"]);
+});
+
 test("a complete profile has no checklist labels", () => {
   assert.deepEqual(missingProfileLabels([]), []);
 });

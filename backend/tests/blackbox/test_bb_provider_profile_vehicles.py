@@ -27,7 +27,7 @@ def test_profile_draft_publish_and_unpublish(api, headers, seed, db):
     saved = api.put('/api/provider/profile/tax-data', headers=headers('owner'), json={
         "legal_name": "Blackbox transportes SpA", "activity_code": "492300",
         "activity_description": "Transporte de carga por carretera", "tax_address": "Calle de prueba 10",
-        "tax_commune_code": "13101", "activity_start_date": "2025-01-01", "declares_active_activities": True,
+        "tax_commune_code": "13101", "activity_start_date": "2025-01-01", "declares_active_activities": True, "boleta_enabled_declared": True,
     })
     assert saved.status_code == 200 and saved.json()['status'] == 'pending', saved.text
     db.execute(

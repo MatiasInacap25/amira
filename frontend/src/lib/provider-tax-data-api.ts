@@ -10,6 +10,8 @@ export type ProviderTaxData = {
   tax_commune_code: string | null;
   activity_start_date: string | null;
   declares_active_activities: boolean;
+  boleta_enabled_declared: boolean;
+  boleta_enabled_declared_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
   rejection_reason: string | null;
   reviewed_at: string | null;
@@ -23,6 +25,7 @@ export type ProviderTaxDataInput = {
   tax_commune_code: string;
   activity_start_date: string;
   declares_active_activities: true;
+  boleta_enabled_declared: true;
 };
 
 const TAX_DATA_PATH = "/api/provider/profile/tax-data";

@@ -296,6 +296,8 @@ def moderate(session: Session, admin_id: UUID, entity: str, key: UUID, action: s
     elif entity == "providers" and action in TAX_REVIEW:
         if target.tax_status != "pending":
             raise HTTPException(409, "Solo se pueden revisar datos tributarios enviados y pendientes.")
+        if action == "approve_tax_data" and not target.boleta_enabled_declared:
+            raise HTTPException(409, "El transportista debe declarar su habilitación para emitir boleta electrónica.")
         changes = {
             "tax_status": TAX_REVIEW[action],
             "tax_rejection_reason": reason if action == "reject_tax_data" else None,

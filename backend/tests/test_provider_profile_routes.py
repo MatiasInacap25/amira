@@ -149,6 +149,8 @@ def _comply(db, profile):
 
 def _verify_tax(db, profile):
     profile.tax_status = "verified"
+    profile.boleta_enabled_declared = True
+    profile.boleta_enabled_declared_at = utc_now()
     db.commit()
     _comply(db, profile)
 
@@ -636,6 +638,7 @@ def _tax_body(**overrides):
         "tax_commune_code": COMMUNE_PROVIDENCIA,
         "activity_start_date": "2025-02-01",
         "declares_active_activities": True,
+        "boleta_enabled_declared": True,
         **overrides,
     }
 
@@ -666,6 +669,21 @@ def test_tax_data_invalid_field_has_spanish_detail_and_does_not_write(call, scen
     assert call("GET", TAX_PATH, as_auth_id=auth_id).json() == before
 
 
+@pytest.mark.parametrize("declaration", [{}, {"boleta_enabled_declared": False},
+                                         {"boleta_enabled_declared": "true"}, {"boleta_enabled_declared": 1}])
+def test_tax_data_requires_explicit_boleta_declaration(call, scenario, declaration):
+    body = _without(_tax_body(), "boleta_enabled_declared") | declaration
+    before = call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()
+    response = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"] == [{
+        "loc": ["body", "boleta_enabled_declared"],
+        "msg": "Debes declarar que estás habilitado para emitir boleta electrónica en el SII.",
+        "type": "value_error",
+    }]
+    assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == before
+
+
 def test_company_must_supply_legal_name_and_cannot_replace_its_tax_id(call, scenario):
     missing = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_without(_tax_body(), "legal_name"))
     assert missing.status_code == 422
@@ -688,10 +706,16 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
     unsent = call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()
     assert (unsent["legal_name"], unsent["status"], unsent["declares_active_activities"]) == (None, None, False)
 
+    assert (unsent["boleta_enabled_declared"], unsent["boleta_enabled_declared_at"]) == (False, None)
+
     created = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body())
     assert created.status_code == 200, created.text
+    declared_at = created.json()["boleta_enabled_declared_at"]
+    db.refresh(company)
+    assert company.boleta_enabled_declared is True
+    assert declared_at == company.boleta_enabled_declared_at.isoformat() + "Z"
     assert created.json() == _tax_body(
-        tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+        boleta_enabled_declared_at=declared_at, tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == created.json()
 
@@ -703,7 +727,7 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
         edited = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(tax_address="Otra 456"))
         assert edited.status_code == 200, edited.text
         assert edited.json() == _tax_body(
-            tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+            boleta_enabled_declared_at=declared_at, tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
         )
         db.refresh(company)
         assert company.tax_address == "Otra 456"
@@ -732,7 +756,8 @@ def test_changing_only_verified_company_legal_name_resets_review(call, db, scena
 def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, scenario):
     response = call("PUT", TAX_PATH, as_auth_id=INDEPENDENT_AUTH, json=_without(_tax_body(), "legal_name"))
     assert response.status_code == 200, response.text
-    assert response.json() == _tax_body(
+    assert response.json()["boleta_enabled_declared_at"] is not None
+    assert _without(response.json(), "boleta_enabled_declared_at") == _tax_body(
         legal_name="Dana Test", tax_id="11111111-1", status="pending", rejection_reason=None, reviewed_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["status"] is None
@@ -762,5 +787,39 @@ def test_publication_requires_verified_tax_but_does_not_unpublish_a_legacy_profi
     assert edited.json()["published"] is True
     assert edited.json()["missing"] == ["tax_verification"]
     assert call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body()).status_code == 200
+    db.refresh(company)
+    assert company.public_activated_at == activation
+
+
+def test_verified_legacy_tax_data_cannot_publish_until_boleta_declaration_is_reviewed(call, db, scenario):
+    company = scenario["company"]
+    _comply(db, company)
+    company.tax_status = "verified"
+    db.commit()
+    profile_path = "/api/provider/profile"
+    assert call("PUT", profile_path, as_auth_id=OWNER_AUTH, json=_profile_body()).status_code == 200
+
+    def publication_is_blocked(items):
+        assert call("GET", profile_path, as_auth_id=OWNER_AUTH).json()["missing"] == items
+        publication = call("POST", f"{profile_path}/publish", as_auth_id=OWNER_AUTH)
+        assert publication.status_code == 422
+        assert publication.json()["detail"]["missing"] == items
+        db.refresh(company)
+        assert company.public_activated_at is None
+
+    publication_is_blocked(["boleta_enablement"])
+    assert call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body()).status_code == 200
+    publication_is_blocked(["tax_verification"])
+    company.tax_status = "verified"
+    db.commit()
+    assert call("POST", f"{profile_path}/publish", as_auth_id=OWNER_AUTH).json()["published"] is True
+
+    db.refresh(company)
+    activation = company.public_activated_at
+    company.boleta_enabled_declared = False
+    company.boleta_enabled_declared_at = None
+    db.commit()
+    edited = call("PUT", profile_path, as_auth_id=OWNER_AUTH, json=_profile_body())
+    assert edited.json()["published"] is True
     db.refresh(company)
     assert company.public_activated_at == activation

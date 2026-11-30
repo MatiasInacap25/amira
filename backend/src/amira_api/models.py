@@ -184,6 +184,10 @@ class Perfil(Base):
         "Codigo_Comuna_Tributaria", ForeignKey("Comunas.Codigo", name="fk_perfil_tax_commune", ondelete="RESTRICT"),
     )
     activity_start_date: Mapped[date | None] = mapped_column("Fecha_Inicio_Actividades", Date)
+    boleta_enabled_declared: Mapped[bool] = mapped_column("Declara_Habilitacion_Boleta", Boolean, server_default=text("false"))
+    boleta_enabled_declared_at: Mapped[datetime | None] = mapped_column(
+        "Fecha_Declaracion_Habilitacion_Boleta", DateTime(timezone=True),
+    )
     tax_status: Mapped[str | None] = mapped_column("Estado_Tributario", String(20))
     tax_rejection_reason: Mapped[str | None] = mapped_column("Motivo_Rechazo_Tributario", String(500))
     tax_reviewed_at: Mapped[datetime | None] = mapped_column("Fecha_Revision_Tributaria", DateTime(timezone=True))
