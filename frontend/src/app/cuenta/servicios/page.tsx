@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CustomerServicesView } from "@/components/marketplace/customer-services-view";
 import { MarketplaceSkeleton, CUSTOMER_SERVICES_LAYOUT } from "@/components/marketplace/marketplace-skeleton";
-import { ProviderServicesView } from "@/components/marketplace/provider-services-view";
+import { ProviderServicesBody } from "@/components/marketplace/provider-services-view";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
 import { useServiceAccountRole } from "@/components/marketplace/service-detail-view";
 import { CustomerSessionError } from "@/lib/customer-session";
@@ -62,5 +62,19 @@ export default function CustomerServicesPage() {
     );
   }
 
-  return roleQuery.data?.provider ? <ProviderServicesView /> : <CustomerServicesView />;
+  if (!roleQuery.data?.provider) return <CustomerServicesView />;
+
+  return (
+    <>
+      <MarketplaceHeader />
+      <main className="marketplace-main lp-app customer-services-page" id="contenido">
+        <div className="customer-services-wrap">
+          <Link className="auth-back-link" href="/panel">Volver al panel</Link>
+          <h1>Mis servicios</h1>
+          <ProviderServicesBody />
+        </div>
+      </main>
+      <MarketplaceFooter />
+    </>
+  );
 }
