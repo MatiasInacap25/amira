@@ -205,3 +205,12 @@ def test_csv_has_spanish_headers_integer_amounts_and_no_account_numbers(call, db
     assert (record["Cobrado (CLP)"], record["Comisión (CLP)"], record["Transferido (CLP)"]) == ("80000", "8000", "72000")
     assert record["Estado"] == "Pagado" and record["Valores estimados"] == "no"
     assert "00123456789" not in response.text and "6789" not in response.text
+
+
+def test_csv_dates_are_printed_in_chile_time_at_the_day_boundary(call, db, fleet):
+    _pay(db, fleet.service_a, paid_at=datetime(2026, 11, 1, 2, 30, tzinfo=timezone.utc))  # Oct 31 in Santiago
+
+    response = call("GET", f"{URL}/export.csv?from=2026-10-01&to=2026-10-31", as_auth_id=OWNER_AUTH)
+
+    rows = list(csv.reader(StringIO(response.text)))
+    assert len(rows) == 2 and dict(zip(rows[0], rows[1]))["Fecha de pago"] == "2026-10-31"

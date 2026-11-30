@@ -1,13 +1,13 @@
 """Owner-only account statement of the provider profile, as JSON and as CSV."""
 
-from datetime import date
+from datetime import date, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from amira_api.admin.csv_export import EXPORT_LIMIT, export_csv
 from amira_api.provider_service_routes import MAX_OFFSET, MAX_PAGE_SIZE, CurrentUser, Database, _provider_viewer
-from amira_api.provider_statement import statement_rows, statement_totals
+from amira_api.provider_statement import SANTIAGO, statement_rows, statement_totals
 from amira_api.provider_statement_schemas import StatementPage, StatementRow
 
 router = APIRouter(prefix="/api/provider/statement", tags=["provider-statement"])
@@ -47,7 +47,11 @@ def get_statement(
 
 
 def _date(value) -> str:
-    return value.date().isoformat() if value else ""
+    if not value:
+        return ""
+    # Stored values may come back naive (UTC); the period filter selects by Santiago day, so print that day.
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(SANTIAGO).date().isoformat()
 
 
 @router.get("/export.csv")
