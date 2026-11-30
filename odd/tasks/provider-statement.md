@@ -28,9 +28,10 @@ Objective: the provider owner sees, in one page, every paid service with what wa
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
 | T1 | S1, S3 backend | delegated (Sonnet subagent, user request; parallel with back-links unit) | done | see git log (feat(provider): add account statement endpoint) |
-| T2 | S2, S3 frontend | delegated (same subagent) | pending | |
+| T2 | S2, S3 frontend | delegated (same subagent) | done | see git log (feat(provider): add account statement page) |
 
 ## Log
 - L1 (2026-11-29) User request: "si, hazlo con un subagente y súbelo a develop y main" (estado de cuenta del transportista).
 - L2 (2026-11-29) Parallel unit on another branch adds back arrows to provider pages; this branch must not edit existing provider pages other than `/panel`.
 - L3 T1 observed: tests/test_provider_statement.py 12 tests RED (router unwired, 12 failed) then GREEN 12 passed; full `uv run pytest -q` 1393 passed, only known test_payment_composition_root_constructs_configured_adapter failed (no .env). Totals semantics: collected = all rows; commission/transferred = released payouts only; pendingRelease/withheld = estimated transfer. Partial refund on an unreleased row keeps its state and reduces the estimate.
+- L4 T2 observed: Playwright tests/page-cuenta-pagos.spec.ts RED (5 failed, existing-panel-entries test passed), then GREEN 6 passed; panel + pagos + servicio-detalle specs 80 passed; `node --test tests/unit/*.mjs` 261 pass 0 fail; lint clean; build compiled and lists /cuenta/pagos. Unit helper tests were written after the helpers (no RED observed).

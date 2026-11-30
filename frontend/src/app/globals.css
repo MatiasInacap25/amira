@@ -1200,3 +1200,24 @@ h1, h2, h3, p { margin-top: 0; }
     flex: 1 1 auto;
   }
 }
+
+/* Provider account statement (/cuenta/pagos) */
+.auth-form-wrap.statement-wrap { width: min(100%, 1040px); }
+.statement-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 20px 0; }
+.statement-toolbar label { display: grid; gap: 4px; color: #6a7985; font-size: 12px; font-weight: 650; }
+.statement-toolbar input[type="month"] { min-height: 40px; padding: 0 10px; border: 1px solid #dce2e8; border-radius: 8px; font: inherit; color: #1f3440; }
+.statement-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 20px; }
+.statement-totals div { padding: 14px 16px; border: 1px solid #dce2e8; border-radius: 12px; background: #fff; }
+.statement-totals dt { color: #6a7985; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.statement-totals dd { margin: 4px 0 0; color: #173f55; font-size: 20px; font-weight: 700; }
+.statement-table-wrap { overflow-x: auto; border: 1px solid #dce2e8; border-radius: 12px; background: #fff; }
+.statement-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.statement-table th { padding: 10px 12px; color: #6a7985; font-size: 11px; font-weight: 650; text-align: left; text-transform: uppercase; letter-spacing: .04em; }
+.statement-table td { padding: 12px; border-top: 1px solid #edf0f3; color: #1f3440; vertical-align: top; }
+.statement-table a { color: #173f55; font-weight: 650; }
+.statement-route { display: block; margin-top: 2px; color: #6a7985; font-size: 12px; }
+.statement-chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.statement-chip-pagado { background: #e9f5ef; color: #1d6a45; }
+.statement-chip-por_liberar { background: #fff4e8; color: #9a4b12; }
+.statement-chip-retenido { background: #fff4f0; color: #8a3928; }
+.statement-chip-reembolsado { background: #eef1f4; color: #496372; }
