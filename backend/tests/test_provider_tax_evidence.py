@@ -194,18 +194,22 @@ def upload_certificate(api, content=PDF, caller=OWNER_AUTH):
     (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
     (b"RIFF\x10\x00\x00\x00WEBP", "image/webp", "webp"),
 ])
-def test_activity_certificate_can_be_uploaded_before_the_first_submission(harness, db, content, mime, extension):
+def test_activity_certificate_upload_before_first_submission_keeps_tax_data_unsubmitted(harness, db, content, mime, extension):
     api, storage, profile, _ = harness
     profile.boleta_enabled_declared = False
-    profile.tax_status = None
+    profile.boleta_enabled_declared_at = None
+    profile.tax_status = profile.tax_reviewed_at = None
+    assert profile.activity_start_date is None
     db.commit()
     response = upload_certificate(api, content)
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["status"] == "pending"
+    assert body["status"] is None
     assert not body["declares_active_activities"] and not body["boleta_enabled_declared"]
     assert body["has_activity_certificate"] and body["activity_certificate_uploaded_at"].endswith("Z")
+    assert api.request("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == body
     db.refresh(profile)
+    assert profile.tax_status is None and profile.activity_start_date is None
     key = profile.activity_certificate_key
     prefix, filename = key.rsplit("/", 1)
     assert prefix == f"activity-certificates/{profile.id}"

@@ -205,8 +205,12 @@ def _discard_tax_evidence(storage: EvidenceStorage, key: str | None) -> None:
         logger.warning("Could not delete unreferenced tax evidence.", exc_info=True)
 
 
+def _has_submitted_tax_data(profile: Perfil) -> bool:
+    return profile.tax_status is not None and profile.boleta_enabled_declared
+
+
 def _require_submitted_tax_data(profile: Perfil) -> None:
-    if profile.tax_status is None or not profile.boleta_enabled_declared:
+    if not _has_submitted_tax_data(profile):
         raise HTTPException(409, "Guarda la declaración de boleta electrónica antes de adjuntar un comprobante.")
 
 
@@ -266,7 +270,8 @@ def _upload_tax_attachment(
             previous_key = profile.tax_evidence_key
             profile.tax_evidence_key = key
             profile.tax_evidence_uploaded_at = utc_now()
-        _return_tax_data_to_review(profile)
+        if _has_submitted_tax_data(profile):
+            _return_tax_data_to_review(profile)
         updated = tax_data_view(profile)
         session.flush()
     except Exception:
