@@ -55,6 +55,18 @@ export function currentMonth(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+const MONTH_NAMES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+// Month choices (newest first) labelled in Spanish; a native month input follows the browser locale instead.
+export function statementMonthOptions(now: Date = new Date(), count = 24): { value: string; label: string }[] {
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    return { value: currentMonth(date), label: `${MONTH_NAMES[date.getMonth()]} de ${date.getFullYear()}` };
+  });
+}
+
 // Query string for the statement endpoints; the CSV export takes the same period but no paging.
 export function statementQuery(month: string, paging?: { limit: number; offset: number }): string {
   const params = new URLSearchParams();
