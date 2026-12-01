@@ -6,7 +6,8 @@ import { useState } from "react";
 import { sendWithTokenRetry } from "@/lib/customer-request-retry";
 import { readAccessToken, refreshAccessToken } from "@/lib/customer-session";
 import { parseServiceResponse, ServiceRequestError } from "@/lib/marketplace-api";
-import { requestWaybill, type Waybill, type WaybillSide } from "@/lib/service-waybill";
+import QRCode from "qrcode";
+import { formatVerificationCode, requestWaybill, waybillVerificationUrl, type Waybill, type WaybillSide } from "@/lib/service-waybill";
 import { formatServiceDateTime } from "@/lib/service-status";
 
 const NOT_RECORDED = "No informado";
@@ -36,7 +37,7 @@ function date(value: string | null) {
   return value ? formatServiceDateTime(value) : NOT_RECORDED;
 }
 
-function WaybillFacts({ waybill }: { waybill: Waybill }) {
+function WaybillFacts({ waybill, withSignatures = true }: { waybill: Waybill; withSignatures?: boolean }) {
   const item = waybill.content;
   const parties = [
     ["Cargador", item.customer], ["Porteador", item.carrier], ["Consignatario", item.consignee],
@@ -60,7 +61,7 @@ function WaybillFacts({ waybill }: { waybill: Waybill }) {
       <div><dt>Conductor y patente</dt><dd>{item.assignments.length > 0
         ? item.assignments.map(({ driver, plate }) => [driver, plate].filter(Boolean).join(" · ")).join("; ")
         : NOT_RECORDED}</dd></div>
-      {(["customer", "provider"] as const).map((role) => {
+      {withSignatures && (["customer", "provider"] as const).map((role) => {
         const signature = waybill.signatures.find((entry) => entry.role === role);
         return <div key={role}><dt>Firma del {ROLES[role].toLowerCase()}</dt>
           {signature ? <><dd>{signature.name}</dd><dd>{date(signature.signedAt)}</dd></> : <dd>Pendiente</dd>}
@@ -68,6 +69,50 @@ function WaybillFacts({ waybill }: { waybill: Waybill }) {
       })}
     </dl>
   </>;
+}
+
+const SIGNATURE_NOTICE = "Firmado electrónicamente en Amira (firma electrónica simple, Ley 19.799)";
+
+function WaybillSignatures({ waybill }: { waybill: Waybill }) {
+  return <section aria-label="Firmas" className="waybill-signatures">
+    <h2>Firmas</h2>
+    {(["customer", "provider"] as const).map((role) => {
+      const signature = waybill.signatures.find((entry) => entry.role === role);
+      return <div key={role} data-testid={`signature-${role}`}>
+        <p><strong>{ROLES[role]}</strong></p>
+        {signature ? <>
+          <p>{signature.name}</p>
+          <p>RUT: {signature.rut || NOT_RECORDED}</p>
+          <p>{date(signature.signedAt)}</p>
+          <p>{SIGNATURE_NOTICE}</p>
+        </> : <p>Pendiente de firma</p>}
+      </div>;
+    })}
+  </section>;
+}
+
+function QrCode({ value }: { value: string }) {
+  const { size, data } = QRCode.create(value, { errorCorrectionLevel: "M" }).modules;
+  const margin = 2;
+  const cells: string[] = [];
+  for (let index = 0; index < data.length; index += 1) {
+    if (data[index]) cells.push(`M${(index % size) + margin} ${Math.floor(index / size) + margin}h1v1h-1z`);
+  }
+  const full = size + margin * 2;
+  return <svg className="waybill-qr" viewBox={`0 0 ${full} ${full}`} role="img" aria-label="Código QR de verificación" shapeRendering="crispEdges">
+    <rect width={full} height={full} fill="#fff" /><path d={cells.join("")} fill="#000" />
+  </svg>;
+}
+
+function WaybillVerificationBlock({ waybill }: { waybill: Waybill }) {
+  const code = waybill.verificationCode ?? formatVerificationCode(waybill.verificationHash);
+  if (!code || !waybill.verificationToken) return null;
+  const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+  return <section aria-label="Verificación" className="waybill-verification">
+    <p>Código de verificación: {code}</p>
+    <QrCode value={waybillVerificationUrl(site, waybill.verificationToken)} />
+    <p>Escanea para verificar esta carta</p>
+  </section>;
 }
 
 export function ServiceWaybillPanel({ serviceId, side }: { serviceId: string; side: Exclude<WaybillSide, "admin"> }) {
@@ -113,7 +158,9 @@ export function PrintableServiceWaybill({ serviceId, side }: { serviceId: string
       {query.isPending && <p role="status">Cargando carta de porte…</p>}
       {query.isError && <p role="alert">No pudimos cargar la carta de porte para esta cuenta.</p>}
       {query.data && <>
-        <WaybillFacts waybill={query.data} />
+        <WaybillFacts waybill={query.data} withSignatures={false} />
+        <WaybillSignatures waybill={query.data} />
+        <WaybillVerificationBlock waybill={query.data} />
         <p>El conductor debe portar esta carta durante el traslado.</p>
         <div className="document-receipt-actions">
           <button className="button button-primary" onClick={() => window.print()} type="button">Imprimir</button>

@@ -18,6 +18,7 @@ from amira_api.provider_profile_routes import router as provider_profile_router
 from amira_api.provider_service_routes import router as provider_service_router
 from amira_api.provider_statement_routes import router as provider_statement_router
 from amira_api.public_routes import router as public_router
+from amira_api.waybill_verification_routes import router as waybill_verification_router
 from amira_api.payment_routes import router as payment_router
 from amira_api.quotation_routes import router as quotation_router
 from amira_api.realtime import chat_broker, start_chat_listener
@@ -58,6 +59,7 @@ app.include_router(provider_compliance_router)
 app.include_router(provider_service_router)
 app.include_router(provider_statement_router)
 app.include_router(public_router)
+app.include_router(waybill_verification_router)
 app.include_router(quotation_router)
 app.include_router(payment_router)
 app.include_router(request_image_router)
