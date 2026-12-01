@@ -42,7 +42,7 @@ Al crear una cuenta o usar la plataforma aceptas estos Términos. Si no estás d
 4. **No aseguramos la carga.** Los Servicios no incluyen seguro de carga. Si el Cliente lo necesita, debe pedirlo al Transportista o contratarlo por su cuenta.
 5. **No revisamos el contenido de la carga.** Amira no inspecciona lo que se transporta. La descripción, el peso y el volumen los declara el Cliente bajo su responsabilidad.
 6. **No emitimos la boleta o factura del flete.** El documento tributario por el transporte lo emite el Transportista al Cliente. Amira solo factura su comisión al Transportista.
-7. **No emitimos guías de despacho.** Cuando la ley exige una guía de despacho, la emite quien corresponda (normalmente el Cliente, como dueño de la mercadería).
+7. **No respondemos por los documentos de la mercadería.** Amira no emite guías de despacho ni revisa los documentos tributarios de la carga. Si lo que se transporta es mercadería de un negocio (para vender, revender o usar en una actividad comercial), la guía de despacho o la factura la emite el dueño de la mercadería. Amira no se hace responsable de multas, retención del vehículo ni otras consecuencias por trasladar mercadería sin ese documento.
 8. **No garantizamos espacio en una Ruta compartida** hasta que el pago se confirma. La compatibilidad de la carga y el espacio disponible los evalúa el Transportista.
 9. **No garantizamos disponibilidad.** Amira no asegura que haya Transportistas para todas las fechas, rutas o tipos de carga.
 10. **No respondemos por acuerdos fuera de la plataforma.** Pagos, cambios de precio o servicios acordados por fuera de Amira no están cubiertos por estos Términos ni por la retención del pago.
@@ -59,7 +59,7 @@ Al crear una cuenta o usar la plataforma aceptas estos Términos. Si no estás d
 2. No enviar cargas prohibidas: armas, drogas, explosivos, animales vivos, dinero, joyas o bienes ilícitos. Tampoco cargas peligrosas que no hayan sido declaradas y aceptadas expresamente por el Transportista.
 3. Embalar la carga de forma adecuada para el traslado.
 4. Estar presente, o designar a otra persona, en el retiro y en la entrega.
-5. Emitir la guía de despacho cuando la ley lo exija.
+5. Si la carga es mercadería de un negocio, avisarlo al Transportista por el chat antes del retiro y enviarle por el mismo chat la guía de despacho o la factura que corresponda (por ejemplo, una foto del documento). El Cliente responde por no entregar ese documento cuando la ley lo exija.
 6. Revisar la entrega y, si hay un problema, reclamar dentro del Plazo de reclamo.
 
 ## 7. Obligaciones del Transportista
