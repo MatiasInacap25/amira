@@ -239,3 +239,38 @@ for (const role of ["company_driver", "client"] as const) {
     expect(state.reads).toBe(0);
   });
 }
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test(`the contract accept controls stay compact at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await installMocks(page, { role: "company_owner" });
+    // Registered last, so it takes precedence over the accepted contract of installMocks.
+    await page.route("**/api/provider/profile/contract", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      return route.fulfill({ headers: corsHeaders, json: {
+        version: "2026-11-29", title: "Contrato", body: "Texto", notice: "Borrador", accepted: false, accepted_at: null,
+      } });
+    });
+    await signIn(page);
+    await page.goto("/cuenta/perfil");
+
+    const checkbox = page.getByRole("checkbox", { name: "He leído y acepto el contrato" });
+    const button = page.getByRole("button", { name: "Aceptar contrato" });
+    await expect(button).toBeVisible();
+    await expect(page.getByText("Borrador")).toHaveCount(0);
+    if (process.env.AMIRA_SHOT_DIR) {
+      await page.locator(".provider-contract-check").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.AMIRA_SHOT_DIR}/contract-${viewport.width}.png` });
+    }
+    const box = await checkbox.boundingBox();
+    const buttonBox = await button.boundingBox();
+    console.log(`SIZES ${viewport.width} checkbox=${box?.width}x${box?.height} button=${buttonBox?.width}x${buttonBox?.height}`);
+    expect(box!.width).toBeLessThanOrEqual(24);
+    expect(box!.height).toBeLessThanOrEqual(24);
+    expect(buttonBox!.width).toBeLessThan(300);
+    expect(buttonBox!.height).toBeLessThanOrEqual(56);
+    const labelBox = await page.locator(".provider-contract-check").boundingBox();
+    expect(Math.abs(box!.x - labelBox!.x)).toBeLessThan(2);
+    expect(Math.abs(buttonBox!.x - labelBox!.x)).toBeLessThan(2);
+  });
+}
