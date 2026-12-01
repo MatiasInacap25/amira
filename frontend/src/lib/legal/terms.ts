@@ -1,7 +1,7 @@
 // Terms and Conditions content, transcribed verbatim (Spanish) from docs/legal/terminos-y-condiciones.md.
 // Inline **bold** markers are kept in the strings and rendered through splitStrong.
 // The version is a contract shared with the backend (backend/src/amira_api/terms.py).
-export const TERMS_VERSION = "2026-11-23";
+export const TERMS_VERSION = "2026-11-30";
 
 export const TERMS_TITLE = "Términos y Condiciones de Uso de Amira";
 
@@ -90,7 +90,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
           "**No aseguramos la carga.** Los Servicios no incluyen seguro de carga. Si el Cliente lo necesita, debe pedirlo al Transportista o contratarlo por su cuenta.",
           "**No revisamos el contenido de la carga.** Amira no inspecciona lo que se transporta. La descripción, el peso y el volumen los declara el Cliente bajo su responsabilidad.",
           "**No emitimos la boleta o factura del flete.** El documento tributario por el transporte lo emite el Transportista al Cliente. Amira solo factura su comisión al Transportista.",
-          "**No emitimos guías de despacho.** Cuando la ley exige una guía de despacho, la emite quien corresponda (normalmente el Cliente, como dueño de la mercadería).",
+          "**No respondemos por los documentos de la mercadería.** Amira no emite guías de despacho ni revisa los documentos tributarios de la carga. Si lo que se transporta es mercadería de un negocio (para vender, revender o usar en una actividad comercial), la guía de despacho o la factura la emite el dueño de la mercadería. Amira no se hace responsable de multas, retención del vehículo ni otras consecuencias por trasladar mercadería sin ese documento.",
           "**No garantizamos espacio en una Ruta compartida** hasta que el pago se confirma. La compatibilidad de la carga y el espacio disponible los evalúa el Transportista.",
           "**No garantizamos disponibilidad.** Amira no asegura que haya Transportistas para todas las fechas, rutas o tipos de carga.",
           "**No respondemos por acuerdos fuera de la plataforma.** Pagos, cambios de precio o servicios acordados por fuera de Amira no están cubiertos por estos Términos ni por la retención del pago.",
@@ -123,7 +123,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
           "No enviar cargas prohibidas: armas, drogas, explosivos, animales vivos, dinero, joyas o bienes ilícitos. Tampoco cargas peligrosas que no hayan sido declaradas y aceptadas expresamente por el Transportista.",
           "Embalar la carga de forma adecuada para el traslado.",
           "Estar presente, o designar a otra persona, en el retiro y en la entrega.",
-          "Emitir la guía de despacho cuando la ley lo exija.",
+          "Si la carga es mercadería de un negocio, avisarlo al Transportista por el chat antes del retiro y enviarle por el mismo chat la guía de despacho o la factura que corresponda (por ejemplo, una foto del documento). El Cliente responde por no entregar ese documento cuando la ley lo exija.",
           "Revisar la entrega y, si hay un problema, reclamar dentro del Plazo de reclamo.",
         ],
       },
