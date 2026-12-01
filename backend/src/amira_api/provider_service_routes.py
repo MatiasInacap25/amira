@@ -67,6 +67,7 @@ from amira_api.payout_settlement_schemas import PayoutSettlementView
 from amira_api.tax_document_schemas import TaxDocumentView
 from amira_api.tax_document_service import BOLETA, COMMISSION_INVOICE, document_views
 
+from amira_api.merchandise_document import MerchandiseDocumentUrl, require_merchandise_document, signed_merchandise_document
 from amira_api.waybill import WaybillConsent, WaybillView, read_waybill, require_waybill_signatures, sign_waybill, visible_service
 
 logger = logging.getLogger(__name__)
@@ -279,6 +280,18 @@ def sign_provider_waybill(
     return sign_waybill(session, service, "provider", viewer.user_id, consent)
 
 
+@router.get("/services/{service_id}/merchandise-document", response_model=MerchandiseDocumentUrl)
+def get_provider_merchandise_document(
+    service_id: UUID, current_user: CurrentUser, session: Database, resolve_storage: ResolveStorage,
+    settings: AppSettings, response: Response,
+) -> MerchandiseDocumentUrl:
+    viewer = _provider_viewer(session, current_user)
+    response.headers["Cache-Control"] = "no-store"
+    return signed_merchandise_document(
+        session, service_id, tuple(viewer.visibility()), resolve_storage, settings.merchandise_document_url_ttl_seconds,
+    )
+
+
 @router.get("/services/{service_id}/documents", response_model=list[TaxDocumentView])
 def get_provider_service_documents(service_id: UUID, current_user: CurrentUser, session: Database) -> list[TaxDocumentView]:
     viewer = _provider_viewer(session, current_user)
@@ -425,6 +438,7 @@ def start_provider_service(
         raise HTTPException(status_code=409, detail="Every assigned driver must be verified before starting.")
 
     require_waybill_signatures(session, service_id)
+    require_merchandise_document(session, service_id)
 
     # The status change and the first location share this transaction: a started service always has a position.
     now = utc_now()

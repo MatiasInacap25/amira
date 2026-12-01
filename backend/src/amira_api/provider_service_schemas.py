@@ -71,6 +71,12 @@ class CustomerServiceRating(PublicResponse):
     created_at: datetime
 
 
+class TowedVehicleView(PublicResponse):
+    make: str | None
+    model: str | None
+    plate: str
+
+
 class ServiceDetail(ServiceListItem):
     chat_id: UUID
     description: str | None
@@ -91,6 +97,12 @@ class ServiceDetail(ServiceListItem):
     viewer_assigned: bool
     # True once the completion photo exists. The storage key and the signed URL are never part of any response.
     delivery_photo_available: bool
+    # "Transporte de mercadería" services need the customer's tax document before they can start. Key and URL never leave the server.
+    # False for service types without a carta de porte (tow); the UI hides that section.
+    waybill_required: bool = True
+    towed_vehicle: TowedVehicleView | None = None
+    merchandise_document_required: bool = False
+    merchandise_document_uploaded_at: datetime | None = None
     # Customer-only: the consent time and the claim state. Providers always get false for the actions.
     customer_consent_at: datetime | None
     claim_open: bool

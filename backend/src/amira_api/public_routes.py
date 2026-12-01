@@ -13,6 +13,7 @@ from amira_api.auth import AuthenticatedUser, get_current_user
 from amira_api.db import get_db_session
 from amira_api.driver_verification import is_driver_verified
 from amira_api.moderation import require_unsuspended_provider
+from amira_api.service_rules import TOW_SLUG
 from amira_api.shared_trip_service import SharedTripCapacityConflict, remaining_capacity_query, require_trip_capacity
 from amira_api.models import (
     Chat,
@@ -39,7 +40,7 @@ from amira_api.public_schemas import (
     PublicProviderProfile,
     PublicProviderRating,
     PublicProviderRatingSummary,
-    PublicProviderService,
+    PublicProfileService,
     PublicProviderVehicle,
     PublicServiceItem,
     PublicServicePage,
@@ -135,6 +136,7 @@ def get_public_provider_profile(profile_id: UUID, session: Database) -> PublicPr
         select(
             TipoServicio.id.label("service_type_id"),
             TipoServicio.name.label("name"),
+            TipoServicio.slug.label("slug"),
         )
         .join(ServicioDisponible, ServicioDisponible.service_type_id == TipoServicio.id)
         .where(ServicioDisponible.profile_id == profile_id, TipoServicio.deactivated_at.is_(None))
@@ -192,7 +194,7 @@ def get_public_provider_profile(profile_id: UUID, session: Database) -> PublicPr
         region_name=profile["region_name"],
         owner_name=f"{profile['owner_first_name']} {profile['owner_last_name']}",
         drivers=[PublicProviderDriver(**row) for row in driver_rows],
-        services=[PublicProviderService(**row) for row in service_rows],
+        services=[PublicProfileService(**row) for row in service_rows],
         vehicles=[PublicProviderVehicle(**row) for row in vehicle_rows],
         ratings=PublicProviderRatingSummary(
             average_rating=(float(rating_summary["average_rating"]) if rating_summary and rating_count else None),
@@ -266,10 +268,25 @@ def create_service_request(
             }],
         )
     errors = []
-    if not payload.estimated_weight:
-        errors.append(("estimatedWeight", "Ingresa un peso estimado mayor que cero (kg)."))
-    if payload.package_count is None:
-        errors.append(("packageCount", "Ingresa el número de bultos (al menos uno)."))
+    is_tow = session.execute(
+        select(TipoServicio.slug).where(TipoServicio.id == matching_service)
+    ).scalar_one_or_none() == TOW_SLUG
+    towed = {"make": None, "model": None, "plate": None}
+    if is_tow:
+        # A tow request describes the vehicle instead of the cargo.
+        for key, field, message, value in (
+            ("make", "towedVehicleMake", "Ingresa la marca del vehículo a remolcar.", payload.towed_vehicle_make),
+            ("model", "towedVehicleModel", "Ingresa el modelo del vehículo a remolcar.", payload.towed_vehicle_model),
+            ("plate", "towedVehiclePlate", "Ingresa la patente del vehículo a remolcar.", payload.towed_vehicle_plate),
+        ):
+            if not value:
+                errors.append((field, message))
+            towed[key] = value.upper() if key == "plate" and value else value
+    else:
+        if not payload.estimated_weight:
+            errors.append(("estimatedWeight", "Ingresa un peso estimado mayor que cero (kg)."))
+        if payload.package_count is None:
+            errors.append(("packageCount", "Ingresa el número de bultos (al menos uno)."))
     if (payload.accepts_sharing or payload.requested_trip_id is not None) and not payload.estimated_volume:
         errors.append(("estimatedVolume", "Ingresa un volumen estimado mayor que cero (m³)."))
     if errors:
@@ -311,6 +328,9 @@ def create_service_request(
         customer_id=customer_id,
         is_exclusive=not payload.accepts_sharing,
         cargo_measurements=payload.cargo_measurements,
+        towed_vehicle_make=towed["make"],
+        towed_vehicle_model=towed["model"],
+        towed_vehicle_plate=towed["plate"],
     )
     session.add(request)
     session.commit()
@@ -405,6 +425,9 @@ def _provider_request_rows(profile_id: UUID) -> Select:
                 FormularioServicio.estimated_volume.label("estimated_volume"),
                 FormularioServicio.description.label("description"),
                 FormularioServicio.cargo_measurements.label("cargo_measurements"),
+                FormularioServicio.towed_vehicle_make.label("towed_vehicle_make"),
+                FormularioServicio.towed_vehicle_model.label("towed_vehicle_model"),
+                FormularioServicio.towed_vehicle_plate.label("towed_vehicle_plate"),
                 FormularioServicio.is_exclusive.label("is_exclusive"),
                 FormularioServicio.requested_trip_id.label("requested_trip_id"),
                 FormularioServicio.origin_commune_code.label("origin_commune_code"),

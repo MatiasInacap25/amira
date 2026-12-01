@@ -6,7 +6,7 @@ register("../support/alias-loader.mjs", import.meta.url);
 const { TERMS_VERSION, TERMS_TITLE, TERMS_SECTIONS, splitStrong } = await import("../../src/lib/legal/terms.ts");
 
 test("terms version is the fixed contract string shared with the backend", () => {
-  assert.equal(TERMS_VERSION, "2026-11-30");
+  assert.equal(TERMS_VERSION, "2026-12-01");
 });
 
 test("terms title matches the dialog heading the spec quotes", () => {
@@ -59,9 +59,10 @@ test("splitStrong separates bold segments from plain text", () => {
   assert.deepEqual(splitStrong("sin negrita"), [{ text: "sin negrita", strong: false }]);
 });
 
-test("terms state that Amira is not liable for merchandise documents and that the chat carries the guía", () => {
+test("terms state that Amira is not liable for merchandise documents and that the customer uploads the guía in the app", () => {
   const serialized = JSON.stringify(TERMS_SECTIONS);
   assert.equal(serialized.includes("**No respondemos por los documentos de la mercadería.** Amira no emite guías de despacho ni revisa los documentos tributarios de la carga. Si lo que se transporta es mercadería de un negocio (para vender, revender o usar en una actividad comercial), la guía de despacho o la factura la emite el dueño de la mercadería. Amira no se hace responsable de multas, retención del vehículo ni otras consecuencias por trasladar mercadería sin ese documento."), true);
-  assert.equal(serialized.includes("Si la carga es mercadería de un negocio, avisarlo al Transportista por el chat antes del retiro y enviarle por el mismo chat la guía de despacho o la factura que corresponda (por ejemplo, una foto del documento). El Cliente responde por no entregar ese documento cuando la ley lo exija."), true);
+  assert.equal(serialized.includes("Si la carga es mercadería de un negocio, contratar el servicio de Transporte de mercadería y subir en la app, antes del retiro, la guía de despacho o la factura que corresponda. El Cliente responde por no entregar ese documento cuando la ley lo exija."), true);
+  assert.equal(serialized.includes("enviarle por el mismo chat la guía de despacho"), false);
   assert.equal(serialized.includes("No emitimos guías de despacho."), false);
 });

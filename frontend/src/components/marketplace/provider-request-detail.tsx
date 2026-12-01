@@ -106,7 +106,7 @@ export function ProviderRequestDetail({ requestId }: { requestId: string }) {
       destination: formatRouteEndpoint(item.destinationCommuneName, item.destinationRegionName, item.destination),
     }
     : null;
-  const hasCargo = Boolean(item && (item.description || item.cargoMeasurements || item.estimatedWeight || item.estimatedVolume));
+  const hasCargo = Boolean(item && (item.description || item.cargoMeasurements || item.estimatedWeight || item.estimatedVolume || item.towedVehiclePlate));
 
   return (
     <>
@@ -173,6 +173,9 @@ export function ProviderRequestDetail({ requestId }: { requestId: string }) {
                       <dl className="provider-request-facts">
                         {item.description && <div><dt>Descripción</dt><dd>{item.description}</dd></div>}
                         {item.cargoMeasurements && <div><dt>Medidas</dt><dd>{item.cargoMeasurements}</dd></div>}
+                        {item.towedVehicleMake && <div><dt>Marca del vehículo</dt><dd>{item.towedVehicleMake}</dd></div>}
+                        {item.towedVehicleModel && <div><dt>Modelo del vehículo</dt><dd>{item.towedVehicleModel}</dd></div>}
+                        {item.towedVehiclePlate && <div><dt>Patente del vehículo</dt><dd>{item.towedVehiclePlate}</dd></div>}
                         {item.estimatedWeight && <div><dt>Peso estimado</dt><dd>{item.estimatedWeight} kg</dd></div>}
                         {item.estimatedVolume && <div><dt>Volumen estimado</dt><dd>{item.estimatedVolume} m³</dd></div>}
                       </dl>
