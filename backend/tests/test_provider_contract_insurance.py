@@ -145,7 +145,7 @@ def test_get_contract_returns_current_text_and_not_accepted_state(api, scenario)
     assert body["version"] == CURRENT_CONTRACT.version
     assert body["title"] == CURRENT_CONTRACT.title
     assert "Borrador para la demo, no revisado por un abogado." in body["notice"]
-    assert "10 %" in body["body"] and "IVA incluido" in body["body"]
+    assert "15 %" in body["body"] and "IVA incluido" in body["body"]
     assert body["accepted"] is False and body["accepted_at"] is None
 
 

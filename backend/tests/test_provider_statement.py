@@ -141,7 +141,7 @@ def test_services_without_an_approved_payment_are_excluded(call, db, fleet):
 def test_totals_sum_the_whole_period_by_state(call, db, fleet):
     paid = _pay(db, fleet.service_a, "80000")
     _release(db, fleet.service_a, paid, percent=10)
-    _pay(db, fleet.service_same_day, "50000")  # por_liberar: estimated transfer 45000
+    _pay(db, fleet.service_same_day, "50000")  # por_liberar: estimated transfer 42500
     held = fleet.service_next_day
     _pay(db, held, "20000")
     held.status = "disputed"
@@ -151,7 +151,7 @@ def test_totals_sum_the_whole_period_by_state(call, db, fleet):
 
     assert len(body["items"]) == 1 and body["total"] == 3
     assert body["totals"] == {
-        "collected": 150000, "commission": 8000, "transferred": 72000, "pendingRelease": 45000, "withheld": 18000,
+        "collected": 150000, "commission": 8000, "transferred": 72000, "pendingRelease": 42500, "withheld": 17000,
     }
 
 
