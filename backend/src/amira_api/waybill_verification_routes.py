@@ -53,8 +53,11 @@ def _commune(session: Session, code: str | None) -> str | None:
 def verify_waybill(token: str, session: Database, response: Response) -> PublicWaybillVerification:
     response.headers["Cache-Control"] = "no-store"
     record = session.scalar(select(ServiceWaybill).where(ServiceWaybill.verification_token == token)) if len(token) <= MAX_TOKEN_LENGTH else None
-    if record is None or record.content_hash is None:
+    if record is None:
         raise HTTPException(404, "No encontramos esta carta de porte.")
+    if record.content_hash is None:  # Frozen before hashes were stored (e.g. offline migration): persist, then verify.
+        record.content_hash = snapshot_hash(record.snapshot)
+        session.commit()
     service = session.get(Servicio, record.service_id)
     signed = [(role, row) for role, row in (("customer", record.customer_signature), ("provider", record.provider_signature)) if row]
     unmodified = snapshot_hash(record.snapshot) == record.content_hash

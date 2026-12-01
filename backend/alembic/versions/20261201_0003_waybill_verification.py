@@ -1,7 +1,5 @@
 """Add the public verification token and content hash to frozen waybills."""
 
-import json
-from hashlib import sha256
 
 import sqlalchemy as sa
 from alembic import op
@@ -16,9 +14,10 @@ RLS_TABLES: tuple[str, ...] = ()
 
 
 def snapshot_hash(snapshot: dict) -> str:
-    """Same canonical form as amira_api.waybill.snapshot_hash: sorted keys, compact, crew excluded."""
-    payload = json.dumps({**snapshot, "assignments": []}, sort_keys=True, separators=(",", ":"))
-    return sha256(payload.encode()).hexdigest()
+    """The application's own hash: snapshot normalized through WaybillContent, crew excluded."""
+    from amira_api.waybill import snapshot_hash as app_snapshot_hash
+
+    return app_snapshot_hash(snapshot)
 
 
 def upgrade() -> None:

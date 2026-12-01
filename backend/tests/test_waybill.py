@@ -384,3 +384,45 @@ def test_migration_backfill_hash_matches_the_application_hash(call, db, service)
     from amira_api.waybill import snapshot_hash
     assert migration.snapshot_hash(record.snapshot) == snapshot_hash(record.snapshot) == record.content_hash
     assert (migration.revision, migration.down_revision) == ("20261201_0003", "20261201_0002")
+
+
+def _load_migration():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "alembic/versions/20261201_0003_waybill_verification.py"
+    spec = importlib.util.spec_from_file_location("waybill_verification_migration_2", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
+def test_backfill_hash_of_a_legacy_snapshot_matches_the_app_and_verifies(call, db, service, public):
+    from amira_api.waybill import snapshot_hash
+
+    token = _sign_both(call, service)["provider"]["verificationToken"]
+    record = db.scalar(select(ServiceWaybill))
+    legacy = {**record.snapshot, "assignments": [{"driver": "Eli Employee", "plate": "ABCD12"}], "legacy_field": "x"}
+    record.snapshot = legacy
+    db.commit()
+    backfilled = _load_migration().snapshot_hash(legacy)
+    assert backfilled == snapshot_hash(legacy)
+    record.content_hash = backfilled
+    db.commit()
+    body = public.get(f"/api/public/waybills/{token}").json()
+    assert body["unmodified"] is True and body["verificationHash"] == backfilled
+
+
+def test_public_route_persists_the_hash_when_it_is_missing(call, db, service, public):
+    from amira_api.waybill import snapshot_hash
+
+    token = _sign_both(call, service)["provider"]["verificationToken"]
+    record = db.scalar(select(ServiceWaybill))
+    expected = snapshot_hash(record.snapshot)
+    record.content_hash = None
+    db.commit()
+    body = public.get(f"/api/public/waybills/{token}")
+    assert body.status_code == 200 and body.json()["unmodified"] is True
+    assert body.json()["verificationHash"] == expected
+    db.expire_all()
+    assert db.scalar(select(ServiceWaybill.content_hash)) == expected
