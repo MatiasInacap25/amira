@@ -69,7 +69,6 @@ function OwnerContractSection({ ownerId }: OwnerProps) {
         <>
           <h3>{data.title}</h3>
           <p className="auth-help">Versión {data.version}</p>
-          <p className="provider-contract-notice" role="note">{data.notice}</p>
           <div className="provider-contract-text" role="region" aria-label="Texto del contrato" tabIndex={0}>
             {data.body.split(/\n\s*\n/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
           </div>

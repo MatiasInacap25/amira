@@ -854,7 +854,7 @@ test("the contract is read, accepted once and drops out of the publish checklist
   const section = contractSection(page);
   await expect(section.getByRole("heading", { name: "Contrato de mandato de cobro con Amira" })).toBeVisible();
   await expect(section.getByText("Versión 2026-11-29")).toBeVisible();
-  await expect(section.getByText("Borrador para la demo, no revisado por un abogado.")).toBeVisible();
+  await expect(section.getByText("Borrador para la demo, no revisado por un abogado.")).toHaveCount(0);
   await expect(section.getByRole("region", { name: "Texto del contrato" })).toContainText("10 % con IVA incluido");
   await expect(main(page).getByRole("listitem")).toHaveText(["Aceptar el contrato vigente"]);
 
