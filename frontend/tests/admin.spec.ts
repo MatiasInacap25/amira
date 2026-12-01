@@ -452,6 +452,8 @@ test("admin provider tax detail shows a signed evidence link or an empty state",
   await page.goto("/admin/proveedores?detail=provider-1");
   let tax = page.getByRole("dialog", { name: "Transportista tributario" }).getByRole("region", { name: "Datos tributarios" });
   await expect(tax.getByText("Comprobante de boleta electrónica", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Transportista tributario" })
+    .getByRole("link", { name: "Revisar datos tributarios" })).toHaveAttribute("href", "/admin/datos-tributarios?detail=provider-1");
   const link = tax.getByRole("link", { name: "Ver", exact: true });
   await expect(link).toHaveAttribute("href", "https://storage.example.test/boleta.pdf?token=test");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -648,4 +650,84 @@ test("provider detail shows the accepted contract and the counting policy", asyn
   const policy = drawer.getByRole("region", { name: "Póliza vigente" });
   await expect(policy).toContainText("Seguros Andes");
   await expect(policy).toContainText("POL-9");
+});
+
+test("tax review filters providers, previews signed documents and records decisions", async ({ page, context }) => {
+  await login(context, true);
+  await page.clock.install();
+  await page.route("**/__policy.pdf?token=test", (route) => route.fulfill({
+    contentType: "application/pdf", body: "%PDF-1.4\n",
+  }));
+  await page.route("**/__boleta-image?token=test", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII=", "base64"),
+  }));
+  const decisions: { key: string; body: unknown }[] = [];
+  await page.route(/\/api\/admin\/review\/tax-data\/tax-\d\/(approve|reject)$/, (route) => {
+    decisions.push({ key: new URL(route.request().url()).pathname.split("/").slice(-2).join("/"), body: route.request().postDataJSON() });
+    return route.fulfill({ json: { status: "updated" } });
+  });
+
+  await page.goto("/admin/datos-tributarios");
+  await expect(page.getByRole("heading", { name: "Datos tributarios", level: 1 })).toBeVisible();
+  const status = page.getByRole("combobox", { name: "Estado" });
+  const apply = page.getByRole("button", { name: "Aplicar filtros" });
+  await status.selectOption("verified");
+  await apply.click();
+  const approved = page.getByRole("button", { name: "Fletes aprobados", exact: true });
+  await expect(page.getByRole("row").filter({ has: approved }).getByText("Aprobado", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Transportista tributario", exact: true })).toHaveCount(0);
+  await status.selectOption("pending");
+  await apply.click();
+  await page.getByRole("button", { name: "Transportista tributario", exact: true }).click();
+
+  const company = page.getByRole("dialog", { name: "Transportista tributario" });
+  for (const value of ["Empresa", "76.111.222-3", "Transportes Tributarios SpA", "492300", "Transporte de carga",
+    "Calle de prueba 10", "2021-06-01", "30-11-2026 09:00"]) {
+    await expect(company.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(company.getByTitle("Certificado de inicio de actividades")).toBeVisible();
+  const image = company.getByRole("img", { name: "Comprobante de boleta electrónica" });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+  await expect(company.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveCount(2);
+  await page.clock.fastForward(61_000);
+  await expect(company.getByText("El enlace expiró. Vuelve a cargar la página.", { exact: true })).toHaveCount(2);
+  await expect(company.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveCount(0);
+  await page.reload();
+  await expect(company.getByTitle("Certificado de inicio de actividades")).toBeVisible();
+  await company.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await page.getByRole("dialog", { name: "Aprobar: Transportista tributario" }).getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => decisions).toEqual([{ key: "tax-1/approve", body: {} }]);
+
+  await page.goto("/admin/datos-tributarios?detail=tax-2");
+  const independent = page.getByRole("dialog", { name: "Transportista sin certificado" });
+  await expect(independent.getByText("Sin comprobante", { exact: true })).toBeVisible();
+  await expect(independent.getByRole("button", { name: "Aprobar", exact: true })).toBeDisabled();
+  await independent.getByRole("button", { name: "Rechazar", exact: true }).click();
+  const rejection = page.getByRole("dialog", { name: "Rechazar: Transportista sin certificado" });
+  await rejection.getByRole("button", { name: "Confirmar" }).click();
+  expect(decisions).toHaveLength(1);
+  await rejection.getByLabel("Motivo").fill("Falta el certificado.");
+  await rejection.getByRole("button", { name: "Confirmar" }).click();
+  await expect.poll(() => decisions).toEqual([
+    { key: "tax-1/approve", body: {} }, { key: "tax-2/reject", body: { reason: "Falta el certificado." } },
+  ]);
+});
+
+test("driver and policy details share the inline PDF viewer and fallback link", async ({ page, context }) => {
+  await login(context, true);
+  await page.route("**/__policy.pdf", (route) => route.fulfill({ contentType: "application/pdf", body: "%PDF-1.4\n" }));
+  for (const [path, title] of [["/admin/documentos?detail=doc-1", "Certificado PDF"], ["/admin/polizas?detail=pol-1", "Póliza PDF"]]) {
+    await page.goto(path);
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByTitle(title)).toBeVisible();
+    const fallback = drawer.getByRole("link", { name: "Abrir en otra pestaña" });
+    await expect(fallback).toHaveAttribute("href", /__policy\.pdf$/);
+    await expect(fallback).toHaveAttribute("rel", "noopener noreferrer");
+  }
+  const policy = page.getByRole("dialog", { name: "POL-pol-1" });
+  for (const value of ["Seguros Andes", "POL-pol-1", "01-11-2026", "01-11-2027"]) {
+    await expect(policy.getByText(value, { exact: true }).last()).toBeVisible();
+  }
 });

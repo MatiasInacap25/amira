@@ -108,6 +108,8 @@ class ProviderTaxDataView(BaseModel):
     declares_active_activities: bool
     boleta_enabled_declared: bool
     boleta_enabled_declared_at: datetime | None
+    has_activity_certificate: bool
+    activity_certificate_uploaded_at: datetime | None
     has_evidence: bool
     evidence_uploaded_at: datetime | None
     status: TaxReviewStatus | None

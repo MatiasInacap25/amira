@@ -93,6 +93,12 @@ export const adminResources: Record<string, AdminResource> = {
     filters: [options("status", "Estado", [["pending", "Pendiente"], ["approved", "Aprobada"], ["rejected", "Rechazada"]]),
       providerFilter, ...dates],
   },
+  "datos-tributarios": {
+    title: "Datos tributarios", description: "Revisa el certificado de inicio de actividades y los datos tributarios del proveedor.",
+    path: "/api/admin/review/tax-data",
+    fields: [field("name", "Proveedor"), field("kind", "Tipo de proveedor", "status"), field("tax_id", "RUT", "rut"), status],
+    filters: [options("status", "Estado", [["pending", "Pendiente"], ["verified", "Aprobado"], ["rejected", "Rechazado"]]), providerFilter],
+  },
   reclamos: {
     title: "Reclamos", description: "Revisa la evidencia y resuelve servicios en disputa.", path: "/api/admin/review/claims", defaults: { status: "open" },
     fields: [field("id", "N° reclamo"), field("service_id", "Servicio"), field("customer", "Cliente"), field("provider", "Proveedor"),

@@ -137,6 +137,7 @@ def _tax_submission(profile):
     profile.tax_commune_code = "13101"
     profile.activity_start_date = date(2020, 1, 2)
     profile.tax_status = "pending"
+    profile.activity_certificate_key = f"activity-certificates/{profile.id}/fixture.pdf"
     profile.boleta_enabled_declared = True
     profile.boleta_enabled_declared_at = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 
@@ -354,3 +355,105 @@ def test_provider_list_and_detail_expose_nullable_location_names(db, fleet):
     header = download_people("providers", db, ListFilters(region="13")).body.decode("utf-8-sig").splitlines()[0]
     assert header.endswith(",commune_code,tax_status")
     assert "commune_name" not in header and "region_name" not in header
+
+
+ADMIN_TAX_PATH = "/api/admin/review/tax-data"
+
+
+def test_tax_review_lists_submitted_providers_pending_first_and_signs_files_only_for_admin(
+    tax_admin, db, fleet, monkeypatch,
+):
+    from datetime import datetime, timezone
+
+    from pydantic import SecretStr
+    from amira_api import evidence_storage
+    from test_provider_contract_insurance import FakePolicyStorage, SIGNED_BASE
+
+    client, settings = tax_admin
+    company = db.get(Perfil, fleet.service_a.profile_id)
+    solo = db.scalar(select(Perfil).where(Perfil.kind == "independent_driver"))
+    draft = db.scalar(select(Perfil).where(Perfil.kind == "company", Perfil.id != company.id))
+    for profile in (company, solo):
+        _tax_submission(profile)
+    company.company_tax_id = "76111222-3"
+    solo.legal_name = None
+    solo.owner.national_id = "11111111-1"
+    solo.tax_status = "verified"
+    solo.activity_certificate_key = None
+    # The approved row is newer: pending must win over the default date sort.
+    company.registered_at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    solo.registered_at = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    certificate = company.activity_certificate_key = f"activity-certificates/{company.id}/test.pdf"
+    boleta = company.tax_evidence_key = f"tax-evidence/{company.id}/test.webp"
+    draft.activity_certificate_key = f"activity-certificates/{draft.id}/draft.pdf"
+    draft.tax_status = "pending"
+    db.commit()
+
+    storage = FakePolicyStorage()
+    monkeypatch.setattr(evidence_storage, "_supabase_storage", lambda *_: storage)
+    settings.supabase_url = "https://fake.example.test"
+    settings.supabase_service_role_key = SecretStr("fake")
+    settings.tax_evidence_bucket = "tax-evidence-test"
+    settings.tax_evidence_url_ttl_seconds = 45
+
+    rows = client.get(ADMIN_TAX_PATH)
+    assert rows.status_code == 200, rows.text
+    assert rows.headers["cache-control"] == "no-store"
+    assert [row["id"] for row in rows.json()["items"]] == [str(company.id), str(solo.id)]
+    assert [row["id"] for row in client.get(ADMIN_TAX_PATH, params={"status": "verified"}).json()["items"]] == [str(solo.id)]
+    assert client.get(ADMIN_TAX_PATH, params={"status": "rejected"}).json()["items"] == []
+    assert client.get(f"{ADMIN_TAX_PATH}/{draft.id}").status_code == 404
+    assert not storage.signed
+
+    detail = client.get(f"{ADMIN_TAX_PATH}/{company.id}")
+    assert detail.status_code == 200
+    assert detail.headers["cache-control"] == "no-store"
+    body = detail.json()
+    assert {key: body[key] for key in (
+        "name", "kind", "tax_id", "legal_name", "activity_code", "activity_description",
+        "tax_address", "activity_start_date", "boleta_enabled_declared", "boleta_enabled_declared_at",
+    )} == {
+        "name": company.name, "kind": "company", "tax_id": "76111222-3",
+        "legal_name": "Razón social de prueba", "activity_code": "492300", "activity_description": "Carga terrestre",
+        "tax_address": "Calle Privada 10", "activity_start_date": "2020-01-02",
+        "boleta_enabled_declared": True, "boleta_enabled_declared_at": "2026-11-30T12:00:00Z",
+    }
+    assert body["activity_certificate"] == {
+        "url": f"{SIGNED_BASE}/{certificate}?token=signed", "kind": "pdf", "expires_in": 45,
+    }
+    assert body["boleta_evidence"] == {
+        "url": f"{SIGNED_BASE}/{boleta}?token=signed", "kind": "image", "expires_in": 45,
+    }
+    solo_body = client.get(f"{ADMIN_TAX_PATH}/{solo.id}").json()
+    assert solo_body["tax_id"] == "11111111-1"
+    assert solo_body["legal_name"] == f"{solo.owner.first_name} {solo.owner.last_name}"
+    assert solo_body["boleta_evidence"] is None
+    settings.admin_user_ids = set()
+    assert client.get(ADMIN_TAX_PATH).status_code == 403
+    assert client.get(f"{ADMIN_TAX_PATH}/{company.id}").status_code == 403
+    assert client.post(f"{ADMIN_TAX_PATH}/{company.id}/approve", json={}).status_code == 403
+    assert storage.signed == [(certificate, 45), (boleta, 45)]
+
+
+def test_tax_review_reuses_audit_and_both_routes_refuse_approval_without_certificate(tax_admin, db, fleet):
+    client, _ = tax_admin
+    profile = db.get(Perfil, fleet.service_a.profile_id)
+    _tax_submission(profile)
+    profile.activity_certificate_key = None
+    db.commit()
+    target = f"{ADMIN_TAX_PATH}/{profile.id}"
+    assert client.post(f"{target}/approve", json={}).status_code == 409
+    assert client.post(f"{ADMIN_PROVIDER_PATH}/{profile.id}/approve_tax_data", json={}).status_code == 409
+    assert client.post(f"{target}/reject", json={"reason": " "}).status_code == 422
+    assert profile.tax_status == "pending" and not db.scalars(select(AdminAuditLog)).all()
+
+    assert client.post(f"{target}/reject", json={"reason": " Falta el PDF. "}).status_code == 200
+    assert profile.tax_status == "rejected" and profile.tax_rejection_reason == "Falta el PDF."
+    profile.tax_status = "pending"
+    profile.activity_certificate_key = f"activity-certificates/{profile.id}/test.pdf"
+    db.commit()
+    assert client.post(f"{target}/approve", json={}).status_code == 200
+    assert profile.tax_status == "verified" and profile.tax_rejection_reason is None
+    assert {row.action: row.reason for row in db.scalars(select(AdminAuditLog))} == {
+        "provider.approve_tax_data": None, "provider.reject_tax_data": "Falta el PDF.",
+    }

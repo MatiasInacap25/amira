@@ -16,6 +16,7 @@ import { PayoutRelease } from "./payout-release";
 import { AdminTranscript } from "./transcript";
 import { LocationSelect, locationName } from "./location-select";
 import { DetailView } from "./detail-view";
+import { SignedDocument } from "./signed-document";
 
 type Mutation = { action: string; label: string; reason?: boolean };
 const DESTRUCTIVE_ACTIONS = new Set(["block", "suspend", "unpublish", "revoke", "disable", "reject", "hide", "cancel", "refund", "deactivate", "delete", "close"]);
@@ -67,6 +68,9 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
   const [mutation, setMutation] = useState<{ row: AdminRow; choice: Mutation } | null>(null);
   const [saving, setSaving] = useState(false);
   const [edit, setEdit] = useState<AdminRow | null>(null);
+  const isDriverReview = resource.path === "/api/admin/review/documents";
+  const isPolicyReview = resource.path === "/api/admin/review/insurance-policies";
+  const isTaxReview = resource.path === "/api/admin/review/tax-data";
   const watching = live && detail?.status === "in_progress";
   useEffect(() => {
     if (!watching) return;
@@ -78,6 +82,8 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
     const query = writeFilters(id ? { ...filters, detail: id } : filters).toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
+  const canDecide = detail?.status === "pending" ? isPolicyReview || isTaxReview
+    : isDriverReview && detail?.status === "in_review";
   const actions = (row: AdminRow): RowAction[] => {
     const result: RowAction[] = [{ label: "Ver detalle", onClick: () => showDetail(row.id) }];
     const add = (action: string, label: string, reason = false, disabled?: string) =>
@@ -211,7 +217,9 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         format: field.format === "money" || field.format === "date" ? field.format : undefined,
         identifier: (row: AdminRow) => field.key === "id" || field.key.endsWith("_id") ? row[field.key] : undefined,
         href: (row: AdminRow) => resourceCellHref(field.key, row),
-        cell: (row: AdminRow, shortId?: string) => shortId ?? (field.format === "location" ? locationName(row.commune_name, row.region_name) :
+        cell: (row: AdminRow, shortId?: string) => isTaxReview && field.key === "status" && row.status === "verified"
+          ? <StatusBadge status="verified" label="Aprobado" />
+          : shortId ?? (field.format === "location" ? locationName(row.commune_name, row.region_name) :
           (field.key === "provider" && typeof row.provider_id === "string" ? String(row.provider ?? "Sin dato")
             : field.key === "comment" && typeof row.comment === "string"
               ? <span className="block max-w-64 truncate" title={row.comment}>{row.comment}</span>
@@ -221,7 +229,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       actions={actions} filters={filters} pathname={pathname} total={data?.total ?? 0} limit={data?.limit ?? 20} offset={data?.offset ?? 0}
       error={!data} onRetry={() => router.refresh()}
     />
-    {detailId && <DetailDrawer wide={pathname.endsWith("/documentos") || pathname.endsWith("/polizas")} title={detail ? title(detail) : "Detalle no disponible"} onClose={() => showDetail()}>
+    {detailId && <DetailDrawer wide={isDriverReview || isPolicyReview || isTaxReview} title={detail ? title(detail) : "Detalle no disponible"} onClose={() => showDetail()}>
       {detail ? <>
         {(pathname.endsWith("/chats") || (pathname.endsWith("/reclamos") && typeof detail.chat_id === "string")) &&
           <AdminTranscript key={detail.id} chatId={pathname.endsWith("/chats") ? detail.id : String(detail.chat_id)}
@@ -232,27 +240,40 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         </section>}
         {pathname === "/admin/servicios" && <Link className="underline" href={`/cuenta/servicios/${encodeURIComponent(detail.id)}/carta-de-porte?as=admin`}>Ver carta de porte</Link>}
         {pathname.endsWith("/servicios") && watching && <p className="sr-only">Ubicación actualizándose automáticamente.</p>}
-        {pathname.endsWith("/documentos") && <div className="mb-4 grid gap-4 sm:grid-cols-2">
-          <section>
-            <h3 className="mb-2 font-semibold">Certificado PDF</h3>
-            {typeof detail.pdf_url === "string" ? <iframe src={detail.pdf_url} title="Certificado PDF" className="h-80 w-full rounded border" referrerPolicy="no-referrer" /> : <p>Sin PDF disponible.</p>}
-          </section>
+        {pathname === "/admin/proveedores" && typeof detail.tax_data === "object" && detail.tax_data !== null
+          && "declares_active_activities" in detail.tax_data && detail.tax_data.declares_active_activities === true && (
+          <Link className="mb-4 inline-block underline" href={`/admin/datos-tributarios?detail=${encodeURIComponent(detail.id)}`}>
+            Revisar datos tributarios
+          </Link>
+        )}
+        {isDriverReview && <div className="mb-4 grid gap-4 sm:grid-cols-2">
+          <SignedDocument title="Certificado PDF" url={detail.pdf_url} kind="pdf"
+            expiresIn={detail.pdf_url_expires_in} empty="Sin PDF disponible." />
           <section>
             <h3 className="mb-2 font-semibold">Resultado automático{typeof detail.provider === "string" ? ` · ${detail.provider}` : ""}</h3>
             <p>{valueOf(detail.result, { key: "result", label: "Resultado automático" })}</p>
           </section>
         </div>}
-        {pathname.endsWith("/polizas") && <section className="mb-4">
-          <h3 className="mb-2 font-semibold">Póliza PDF</h3>
-          {typeof detail.pdf_url === "string" ? <iframe src={detail.pdf_url} title="Póliza PDF" className="h-80 w-full rounded border" referrerPolicy="no-referrer" /> : <p>Sin PDF disponible.</p>}
-        </section>}
-        {(pathname.endsWith("/documentos") ? detail.status === "in_review" : pathname.endsWith("/polizas") && detail.status === "pending") && <div className="mb-4 flex gap-2">
-          <button className="admin-button admin-primary" type="button" onClick={() => setMutation({ row: detail, choice: { action: "approve", label: "Aprobar" } })}>Aprobar</button>
+        {canDecide && <div className="mb-4 flex flex-wrap items-center gap-2">
+          <button className="admin-button admin-primary" type="button" disabled={isTaxReview && detail.has_activity_certificate !== true}
+            onClick={() => setMutation({ row: detail, choice: { action: "approve", label: "Aprobar" } })}>Aprobar</button>
           <button className="admin-button" type="button" onClick={() => setMutation({ row: detail, choice: { action: "reject", label: "Rechazar", reason: true } })}>Rechazar</button>
+          {isTaxReview && detail.has_activity_certificate !== true && <p>Falta el certificado de inicio de actividades.</p>}
         </div>}
         {[["evidence_url", "Ver evidencia del cliente"], ["delivery_url", "Ver foto de entrega"]].map(([key, label]) =>
           typeof detail[key] === "string" ? <p key={key}><a className="underline" target="_blank" rel="noopener noreferrer" href={detail[key]}>{label}</a></p> : null)}
-        <DetailView resource={resource} row={detail} />
+        {isTaxReview || isPolicyReview ? <div className="grid items-start gap-4 md:grid-cols-2">
+          {isTaxReview
+            ? <div className="min-w-0 space-y-4">
+              <TaxAttachment data={detail.activity_certificate} title="Certificado de inicio de actividades"
+                empty={detail.has_activity_certificate ? "Certificado no disponible." : "Sin certificado"} />
+              <TaxAttachment data={detail.boleta_evidence} title="Comprobante de boleta electrónica"
+                empty={detail.has_evidence ? "Comprobante no disponible." : "Sin comprobante"} />
+            </div>
+            : <SignedDocument title="Póliza PDF" url={detail.pdf_url} kind="pdf"
+              expiresIn={detail.pdf_url_expires_in} empty="Sin PDF disponible." />}
+          <DetailView resource={resource} row={detail} />
+        </div> : <DetailView resource={resource} row={detail} />}
       </> : <p>No se pudo cargar el registro.</p>}
     </DetailDrawer>}
     {mutation && <Dialog title={`${mutation.choice.label}: ${title(mutation.row)}`}
@@ -263,7 +284,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
         ? "El servicio se cancelará y el pago se reembolsará por completo."
         : mutation.choice.action === "resolve_provider" ? "El servicio volverá a completado y aplicarán las reglas normales de desembolso."
         : "La acción quedará registrada en la auditoría."}
-      minReasonLength={mutation.choice.action === "reject_tax_data" || pathname.endsWith("/polizas") ? 1 : undefined}
+      minReasonLength={mutation.choice.action === "reject_tax_data" || isPolicyReview || isTaxReview ? 1 : undefined}
       pending={saving} onClose={() => { if (!saving) setMutation(null); }}
       onConfirm={(reason) => { void save(mutation.row, mutation.choice.action, reason ? { reason } : {}); }} />}
     {edit && resource.edits && <DetailDrawer title={`Editar: ${title(edit)}`} onClose={() => { if (!saving) setEdit(null); }}>
@@ -283,4 +304,9 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
       </form>
     </DetailDrawer>}
   </>;
+}
+
+function TaxAttachment({ title, data, empty }: { title: string; data: unknown; empty: string }) {
+  const file = typeof data === "object" && data !== null ? data as Record<string, unknown> : {};
+  return <SignedDocument title={title} url={file.url} kind={file.kind} expiresIn={file.expires_in} empty={empty} />;
 }

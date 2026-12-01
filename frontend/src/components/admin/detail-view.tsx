@@ -166,7 +166,8 @@ export function DetailView({ resource, row }: { resource: AdminResource; row: Ad
   const identifier = typeof row.id === "string" ? row.id : undefined;
   return <div className="admin-detail-content">
     <header className="admin-detail-header">
-      {row.status != null && <StatusBadge status={String(row.status)} label={localized(row.status)} />}
+      {row.status != null && <StatusBadge status={String(row.status)}
+        label={resource.path === "/api/admin/review/tax-data" && row.status === "verified" ? "Aprobado" : localized(row.status)} />}
       {identifier && <div className="admin-detail-identity">
         <span>{UUID.test(identifier) ? `${identifier.slice(0, 8)}…` : identifier}</span>
         {UUID.test(identifier) && <CopyIdentifier label="ID" value={identifier} />}

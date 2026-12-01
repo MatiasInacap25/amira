@@ -96,13 +96,38 @@ const server = createServer((request, response) => {
       app_env: "test", commission_percent: 15, claim_window_hours: 24, payment_adapter: "simulated", payout_adapter: "simulated",
       admins: [{ user_id: user.id, email: user.email }],
     });
+    if (url.pathname.startsWith("/api/admin/review/tax-data")) {
+      const summaries = [
+        { id: "tax-1", name: "Transportista tributario", kind: "company", tax_id: "76111222-3", status: "pending" },
+        { id: "tax-2", name: "Transportista sin certificado", kind: "independent_driver", tax_id: "11111111-1", status: "pending" },
+        { id: "tax-3", name: "Fletes aprobados", kind: "company", status: "verified" },
+      ];
+      const id = url.pathname.split("/")[5];
+      if (id) {
+        const summary = summaries.find((item) => item.id === id);
+        if (!summary) return send(response, 404, {});
+        const signed = (path, kind) => ({ url: `${url.origin}/${path}?token=test`, kind, expires_in: 60 });
+        const attached = id === "tax-1";
+        return send(response, 200, {
+          ...summary, legal_name: attached ? "Transportes Tributarios SpA" : "Dana Test",
+          activity_code: "492300", activity_description: "Transporte de carga",
+          tax_address: "Calle de prueba 10", activity_start_date: "2021-06-01",
+          boleta_enabled_declared: true, boleta_enabled_declared_at: "2026-11-30T12:00:00Z",
+          has_activity_certificate: attached, activity_certificate: attached ? signed("__policy.pdf", "pdf") : null,
+          has_evidence: attached, boleta_evidence: attached ? signed("__boleta-image", "image") : null,
+        });
+      }
+      const status = url.searchParams.get("status");
+      const items = summaries.filter((item) => !status || item.status === status);
+      return send(response, 200, { items, total: items.length, limit: 20, offset: 0 });
+    }
     if (url.pathname.startsWith("/api/admin/review/insurance-policies")) {
       const item = (id, provider) => ({ id, provider, provider_id: "provider-1", insurer: "Seguros Andes", policy_number: `POL-${id}`,
         coverage_type: "carga", insured_amount: 50000000, valid_from: "2026-11-01", valid_to: "2027-11-01", status: "pending",
         rejection_reason: null, reviewed_at: null, created_at: "2026-11-28T12:00:00Z" });
       const items = [item("pol-1", "Transportes Norte"), item("pol-2", "Fletes Sur")];
       const id = url.pathname.split("/")[5];
-      return id ? send(response, 200, { ...items.find((entry) => entry.id === id), pdf_url: `${url.origin}/__policy.pdf` })
+      return id ? send(response, 200, { ...items.find((entry) => entry.id === id), pdf_url: `${url.origin}/__policy.pdf`, pdf_url_expires_in: 300 })
         : send(response, 200, { items, total: 2, limit: 20, offset: 0 });
     }
     if (url.pathname.startsWith("/api/admin/review/documents")) {
@@ -110,7 +135,8 @@ const server = createServer((request, response) => {
         created_at: "2026-11-23T12:00:00Z", annotations: [{ register: "Registro", fines: 1 }] });
       const items = [item("doc-1", "Conductor de prueba"), item("doc-2", "Segundo conductor")];
       const id = url.pathname.split("/")[5];
-      return id ? send(response, 200, items.find((entry) => entry.id === id)) : send(response, 200, { items, total: 2, limit: 20, offset: 0 });
+      return id ? send(response, 200, { ...items.find((entry) => entry.id === id), pdf_url: `${url.origin}/__policy.pdf`, pdf_url_expires_in: 300 })
+        : send(response, 200, { items, total: 2, limit: 20, offset: 0 });
     }
     if (url.pathname.startsWith("/api/admin/operations/chats")) {
       const item = { id: "chat-1", participants: "Cliente, Conductor", has_claim: false, messages: 1 };
