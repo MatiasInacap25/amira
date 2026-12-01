@@ -261,3 +261,168 @@ def test_address_is_unchanged_without_commune_code(call, db, service):
     db.commit()
     content = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["content"]
     assert content["origin"] == content["issuePlace"] == "Av. Uno 123"
+
+
+# --- Signature details, verification code and public verification (waybill-verification T1) ---
+
+import re
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from amira_api.db import get_db_session
+from amira_api.models import ServiceWaybill
+
+
+def _sign_both(call, service):
+    out = {}
+    for side, actor in [("customer", CUSTOMER_AUTH), ("provider", OWNER_AUTH)]:
+        draft = call("GET", endpoint(service, side), as_auth_id=actor).json()
+        out[side] = call("POST", endpoint(service, side), as_auth_id=actor,
+                         json={"confirm": True, "revision": draft["revision"]}).json()
+    return out
+
+
+@pytest.fixture
+def public(db):
+    app.dependency_overrides[get_db_session] = lambda: db
+    yield TestClient(app)
+    app.dependency_overrides.pop(get_db_session, None)
+
+
+def test_signatures_carry_signer_rut_and_role(call, db, service, fleet):
+    fleet.owner.national_id = "11111111-1"
+    db.commit()
+    both = _sign_both(call, service)
+    first, second = both["provider"]["signatures"]
+    assert (first["role"], first["rut"], first["name"]) == ("customer", "12345678-5", "Casey Customer")
+    assert (second["role"], second["rut"], second["name"]) == ("provider", "11111111-1", "Pat Owner")
+    assert first["signedAt"].endswith("Z") and second["signedAt"].endswith("Z")
+    service.customer.national_id = None
+    db.commit()
+    again = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["signatures"][0]
+    assert again["rut"] == "12345678-5"  # frozen with the signature, not read live
+
+
+def test_verification_code_exists_only_once_frozen_and_ignores_crew(call, db, service, fleet):
+    draft = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert draft["verificationHash"] is None and draft["verificationCode"] is None and draft["verificationToken"] is None
+    signed = call("POST", endpoint(service), as_auth_id=CUSTOMER_AUTH,
+                  json={"confirm": True, "revision": draft["revision"]}).json()
+    digest = signed["verificationHash"]
+    assert re.fullmatch(r"[a-f0-9]{64}", digest)
+    assert signed["verificationCode"] == f"{digest[:4]}-{digest[4:8]}-{digest[8:12]}".upper()
+    assert re.fullmatch(r"[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}", signed["verificationCode"])
+    _assign(db, service, fleet.gus, fleet.truck)
+    reread = call("GET", endpoint(service, "provider"), as_auth_id=OWNER_AUTH).json()
+    assert reread["verificationHash"] == digest and reread["verificationCode"] == signed["verificationCode"]
+    assert reread["verificationToken"] == signed["verificationToken"]
+
+
+def test_token_is_random_urlsafe_and_created_once_at_first_signature(call, db, service):
+    both = _sign_both(call, service)
+    token = both["customer"]["verificationToken"]
+    assert both["provider"]["verificationToken"] == token
+    assert re.fullmatch(r"[A-Za-z0-9_-]{32,}", token) and str(service.id) not in token
+    assert db.scalar(select(ServiceWaybill.verification_token)) == token
+
+
+def test_public_verification_unknown_token_is_404(public, service):
+    response = public.get("/api/public/waybills/not-a-real-token")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No encontramos esta carta de porte."
+
+
+def test_public_verification_returns_only_allowed_fields(call, db, service, public):
+    service.form.origin = "Calle Secreta 123"
+    service.form.destination = "Avenida Privada 456"
+    service.accepted_quotation.origin = "Calle Secreta 123"
+    service.accepted_quotation.destination = "Avenida Privada 456"
+    db.commit()
+    pending = call("POST", endpoint(service), as_auth_id=CUSTOMER_AUTH, json={
+        "confirm": True, "revision": call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["revision"]}).json()
+    token = pending["verificationToken"]
+    half = public.get(f"/api/public/waybills/{token}")
+    assert half.status_code == 200 and half.json()["status"] == "Pendiente de firma"
+    assert half.headers["cache-control"] == "no-store"
+    both = _sign_both(call, service)["provider"]
+    body = public.get(f"/api/public/waybills/{token}").json()
+    assert set(body) == {"number", "issuedAt", "status", "signatures", "originCommune", "destinationCommune",
+                         "verificationCode", "verificationHash", "unmodified", "message"}
+    assert body["status"] == "Firmada por ambas partes" and body["number"] == f"CP-{service.id}"
+    assert body["originCommune"] == "Santiago" and body["destinationCommune"] == "Valparaíso"
+    assert [(s["role"], s["name"]) for s in body["signatures"]] == [("customer", "Casey C."), ("provider", "Pat O.")]
+    assert all(set(s) == {"role", "name", "signedAt"} for s in body["signatures"])
+    assert body["verificationHash"] == both["verificationHash"] and body["verificationCode"] == both["verificationCode"]
+    assert body["unmodified"] is True and body["message"] == "La carta no ha sido modificada"
+    raw = public.get(f"/api/public/waybills/{token}").text
+    for secret in ("12345678-5", "76111222-3", "150000", "Calle Secreta", "Avenida Privada", "example.test",
+                   "Transportes Legal", "Tres cajas", "ABCD12", "Eli Employee", "Oficina 12"):
+        assert secret not in raw
+
+
+def test_public_verification_reports_tampered_snapshot(call, db, service, public):
+    token = _sign_both(call, service)["provider"]["verificationToken"]
+    record = db.scalar(select(ServiceWaybill))
+    record.snapshot = {**record.snapshot, "description": "Otra carga"}
+    db.commit()
+    body = public.get(f"/api/public/waybills/{token}").json()
+    assert body["unmodified"] is False
+    assert body["message"] == "Esta carta fue modificada después de firmarse."
+
+
+def test_migration_backfill_hash_matches_the_application_hash(call, db, service):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "alembic/versions/20261201_0003_waybill_verification.py"
+    spec = importlib.util.spec_from_file_location("waybill_verification_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    _sign_both(call, service)
+    record = db.scalar(select(ServiceWaybill))
+    from amira_api.waybill import snapshot_hash
+    assert migration.snapshot_hash(record.snapshot) == snapshot_hash(record.snapshot) == record.content_hash
+    assert (migration.revision, migration.down_revision) == ("20261201_0003", "20261201_0002")
+
+
+def _load_migration():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "alembic/versions/20261201_0003_waybill_verification.py"
+    spec = importlib.util.spec_from_file_location("waybill_verification_migration_2", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
+def test_backfill_hash_of_a_legacy_snapshot_matches_the_app_and_verifies(call, db, service, public):
+    from amira_api.waybill import snapshot_hash
+
+    token = _sign_both(call, service)["provider"]["verificationToken"]
+    record = db.scalar(select(ServiceWaybill))
+    legacy = {**record.snapshot, "assignments": [{"driver": "Eli Employee", "plate": "ABCD12"}], "legacy_field": "x"}
+    record.snapshot = legacy
+    db.commit()
+    backfilled = _load_migration().snapshot_hash(legacy)
+    assert backfilled == snapshot_hash(legacy)
+    record.content_hash = backfilled
+    db.commit()
+    body = public.get(f"/api/public/waybills/{token}").json()
+    assert body["unmodified"] is True and body["verificationHash"] == backfilled
+
+
+def test_public_route_persists_the_hash_when_it_is_missing(call, db, service, public):
+    from amira_api.waybill import snapshot_hash
+
+    token = _sign_both(call, service)["provider"]["verificationToken"]
+    record = db.scalar(select(ServiceWaybill))
+    expected = snapshot_hash(record.snapshot)
+    record.content_hash = None
+    db.commit()
+    body = public.get(f"/api/public/waybills/{token}")
+    assert body.status_code == 200 and body.json()["unmodified"] is True
+    assert body.json()["verificationHash"] == expected
+    db.expire_all()
+    assert db.scalar(select(ServiceWaybill.content_hash)) == expected
