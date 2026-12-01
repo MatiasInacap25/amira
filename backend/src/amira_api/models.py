@@ -596,6 +596,9 @@ class ServiceWaybill(Base):
     snapshot: Mapped[dict[str, Any]] = mapped_column("Contenido", JSONB, nullable=False)
     customer_signature: Mapped[dict[str, Any] | None] = mapped_column("Firma_Cargador", JSONB(none_as_null=True))
     provider_signature: Mapped[dict[str, Any] | None] = mapped_column("Firma_Porteador", JSONB(none_as_null=True))
+    # Unguessable public lookup key and SHA-256 of the frozen snapshot, both set when the carta is frozen.
+    verification_token: Mapped[str | None] = mapped_column("Token_Verificacion", String(64), unique=True)
+    content_hash: Mapped[str | None] = mapped_column("Hash_Contenido", String(64))
 
 
 class ServicioAsignacion(Base):

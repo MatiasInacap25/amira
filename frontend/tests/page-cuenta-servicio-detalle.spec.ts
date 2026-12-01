@@ -1705,6 +1705,50 @@ test("provider opens the customer's guía when it exists", async ({ page }) => {
   await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/factura.pdf")).resolves.toBeUndefined();
 });
 
+test.describe("printable carta de porte signatures and verification", () => {
+  const person = { name: "Ana Pérez", rut: "12345678-5", address: "Calle Origen 1" };
+  const content = {
+    customer: person, carrier: { name: "Transportes Demo", rut: null, address: null },
+    consignee: { ...person, address: "Calle Destino 2" }, description: "Tres cajas", weightKg: "25.50",
+    packageCount: 3, origin: "Calle Origen 1", destination: "Calle Destino 2", deliveryAt: "2026-11-30T15:00:00Z",
+    issuedAt: "2026-11-29T15:00:00Z", issuePlace: "Calle Origen 1", freightPrice: "45000",
+    payer: "Pagado por el cargador a través de Amira", assignments: [{ driver: "Luis Pérez", plate: "ABCD12" }],
+  };
+  const hash = "0123abcdef45" + "0".repeat(52);
+
+  test("shows the Firmas block, verification code and QR once the carta is frozen", async ({ page }) => {
+    await page.route("**/api/customer/services/service-1/waybill", (route) => route.fulfill({ json: {
+      number: "CP-service-1", content, canSign: true, revision: "draft",
+      signatures: [{ role: "customer", userId: "u1", name: "Ana Pérez", rut: "12345678-5", signedAt: "2026-11-30T13:00:00Z" }],
+      verificationHash: hash, verificationCode: "0123-ABCD-EF45", verificationToken: "tok_abc-123",
+    } }));
+    await signInTo(page, "client");
+    await page.goto("/cuenta/servicios/service-1/carta-de-porte?as=customer");
+    const firmas = page.getByRole("region", { name: "Firmas" });
+    const customer = firmas.getByTestId("signature-customer");
+    await expect(customer.getByText("Ana Pérez", { exact: true })).toBeVisible();
+    await expect(customer.getByText("RUT: 12345678-5")).toBeVisible();
+    await expect(customer.getByText("Firmado electrónicamente en Amira (firma electrónica simple, Ley 19.799)")).toBeVisible();
+    await expect(firmas.getByTestId("signature-provider").getByText("Pendiente de firma")).toBeVisible();
+    await expect(page.getByText("Código de verificación: 0123-ABCD-EF45")).toBeVisible();
+    await expect(page.getByRole("img", { name: "Código QR de verificación" })).toBeVisible();
+    await expect(page.getByText("Escanea para verificar esta carta")).toBeVisible();
+  });
+
+  test("shows no code and no QR before the first signature", async ({ page }) => {
+    await page.route("**/api/customer/services/service-1/waybill", (route) => route.fulfill({ json: {
+      number: "CP-service-1", content, canSign: true, revision: "draft", signatures: [],
+      verificationHash: null, verificationCode: null, verificationToken: null,
+    } }));
+    await signInTo(page, "client");
+    await page.goto("/cuenta/servicios/service-1/carta-de-porte?as=customer");
+    await expect(page.getByRole("region", { name: "Firmas" }).getByText("Pendiente de firma")).toHaveCount(2);
+    await expect(page.getByText("Código de verificación")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "Código QR de verificación" })).toHaveCount(0);
+    await expect(page.getByText("Escanea para verificar esta carta")).toHaveCount(0);
+  });
+});
+
 for (const side of ["customer", "provider"] as const) {
   test(`${side} sees the towed vehicle and no carta de porte for a tow service`, async ({ page }) => {
     const waybillCalls: string[] = [];

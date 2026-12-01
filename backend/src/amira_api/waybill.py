@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
+import secrets
 import unicodedata
 from typing import Literal
 from uuid import UUID
@@ -54,6 +55,8 @@ class WaybillSignature(PublicResponse):
     user_id: UUID
     role: Party
     name: str
+    # Frozen with the signature; null when the signer has no national ID stored.
+    rut: str | None = None
     signed_at: datetime
 
 
@@ -63,6 +66,10 @@ class WaybillView(PublicResponse):
     signatures: list[WaybillSignature]
     can_sign: bool
     revision: str
+    # Present only once the carta is frozen (first signature).
+    verification_hash: str | None = None
+    verification_code: str | None = None
+    verification_token: str | None = None
 
 
 class WaybillConsent(PublicResponse):
@@ -159,14 +166,39 @@ def _can_sign(service: Servicio, party: Party | None, record: ServiceWaybill | N
     return record is None or (record.customer_signature if party == "customer" else record.provider_signature) is None
 
 
+def snapshot_hash(snapshot: dict) -> str:
+    """SHA-256 of the canonical frozen snapshot (sorted keys, compact encoding); the crew is never part of it."""
+    frozen = WaybillContent.model_validate(snapshot).model_copy(update={"assignments": []})
+    payload = json.dumps(frozen.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return sha256(payload.encode()).hexdigest()
+
+
+def short_code(digest: str) -> str:
+    head = digest[:12].upper()
+    return f"{head[:4]}-{head[4:8]}-{head[8:]}"
+
+
+def _signatures(session: Session, record: ServiceWaybill | None) -> list[WaybillSignature]:
+    rows = [row for row in (record.customer_signature, record.provider_signature) if row] if record else []
+    signatures = [WaybillSignature.model_validate(row) for row in rows]
+    for signature, row in zip(signatures, rows):
+        if "rut" not in row:  # Signed before the RUT was recorded with the signature.
+            signer = session.get(Usuario, signature.user_id)
+            signature.rut = signer.national_id if signer else None
+    return signatures
+
+
 def _view(session: Session, service: Servicio, party: Party | None, record: ServiceWaybill | None) -> WaybillView:
     frozen = (WaybillContent.model_validate(record.snapshot) if record else _content(session, service)).model_copy(update={"assignments": []})
     payload = json.dumps(frozen.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     content = frozen.model_copy(update={"assignments": _crew(session, service)})
-    signatures = [signature for signature in (record.customer_signature, record.provider_signature) if signature] if record else []
+    revision = sha256(payload.encode()).hexdigest()
+    digest = (record.content_hash or revision) if record else None
     return WaybillView(
-        number=f"CP-{service.id}", content=content, revision=sha256(payload.encode()).hexdigest(),
-        signatures=signatures, can_sign=_can_sign(service, party, record),
+        number=f"CP-{service.id}", content=content, revision=revision,
+        signatures=_signatures(session, record), can_sign=_can_sign(service, party, record),
+        verification_hash=digest, verification_code=short_code(digest) if digest else None,
+        verification_token=record.verification_token if record else None,
     )
 
 
@@ -190,10 +222,14 @@ def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUI
         raise HTTPException(409, "La carta de porte cambió. Revísala antes de firmar.")
 
     if record is None:
-        record = ServiceWaybill(service_id=service.id, snapshot=view.content.model_copy(update={"assignments": []}).model_dump(mode="json"))
+        record = ServiceWaybill(
+            service_id=service.id, snapshot=view.content.model_copy(update={"assignments": []}).model_dump(mode="json"),
+            verification_token=secrets.token_urlsafe(32), content_hash=view.revision,
+        )
         session.add(record)
     signer = session.get(Usuario, user_id)
-    signature = WaybillSignature(user_id=user_id, role=party, name=_name(signer), signed_at=utc_now()).model_dump(mode="json")
+    signature = WaybillSignature(user_id=user_id, role=party, name=_name(signer), rut=signer.national_id,
+                                 signed_at=utc_now()).model_dump(mode="json")
     if party == "customer":
         record.customer_signature = signature
     else:
