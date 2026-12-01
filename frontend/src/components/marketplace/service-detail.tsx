@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { StarDisplay } from "@/components/marketplace/service-rating";
 import type { ServiceDetail as ServiceDetailData } from "@/lib/marketplace-api";
 import {
   formatServiceAmount,
@@ -200,6 +201,32 @@ export function ServiceDetail({ service, actions, assignmentEditor, deliveryPhot
           <h2 id="account-service-rating-title">Valora este servicio</h2>
           {serviceRating}
         </section>
+      )}
+
+      {service.viewerRole === "provider" && (service.status === "completed" || service.status === "disputed") && (
+        <>
+          <section aria-labelledby="account-service-customer-conformity-title" className="account-service-section">
+            <h2 id="account-service-customer-conformity-title">Conformidad del cliente</h2>
+            <p className="account-service-empty">
+              {service.claimOpen
+                ? "Reclamo abierto. El pago queda retenido mientras se revisa."
+                : service.customerConsentAt
+                  ? `Conformidad registrada el ${formatServiceDateTime(service.customerConsentAt)}.`
+                  : "El cliente aún no registra su conformidad."}
+            </p>
+          </section>
+          <section aria-labelledby="account-service-customer-rating-title" className="account-service-section">
+            <h2 id="account-service-customer-rating-title">Valoración del cliente</h2>
+            {service.rating ? (
+              <div className="customer-service-rating">
+                <StarDisplay value={service.rating.rating} />
+                {service.rating.comment && <p>{service.rating.comment}</p>}
+              </div>
+            ) : (
+              <p className="account-service-empty">Sin valoración</p>
+            )}
+          </section>
+        </>
       )}
 
       {service.chatId && (

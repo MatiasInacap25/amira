@@ -113,7 +113,7 @@ class ServiceDetail(ServiceListItem):
     shared_trip_id: UUID | None = None
     # Null when the service has no amount. Nothing is stored: the breakdown is computed from the amount.
     amount_breakdown: AmountBreakdownView | None = None
-    # Customer-only: the customer's rating of this service, or null when not rated. Always null for providers.
+    # The customer's rating of this service, or null when not rated. Both parties of the service can read it.
     rating: CustomerServiceRating | None = None
 
 

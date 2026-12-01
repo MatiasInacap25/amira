@@ -291,6 +291,44 @@ test("provider detail and a service that is not completed have no rating section
   await expect(page.getByRole("region", { name: "Valora este servicio" })).toHaveCount(0);
 });
 
+test("provider sees the customer's conformity and rating on a completed service", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({
+    json: serviceDetail({
+      viewerRole: "provider", canManage: false, customerConsentAt: "2026-10-18T15:00:00Z", canConsent: false, canClaim: false,
+      rating: { rating: 4, comment: "Todo bien, gracias.", createdAt: "2026-10-19T12:00:00Z" },
+    }),
+  }));
+  await signInTo(page, "independent_driver");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  const conformity = page.getByRole("region", { name: "Conformidad del cliente" });
+  await expect(conformity).toContainText("Conformidad registrada el");
+  const rating = page.getByRole("region", { name: "Valoración del cliente" });
+  await expect(rating.getByRole("img", { name: "Valoración: 4 de 5 estrellas" })).toBeVisible();
+  await expect(rating.getByText("Todo bien, gracias.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Valora este servicio" })).toHaveCount(0);
+});
+
+test("provider sees pending conformity and no rating, or the open claim, on the same sections", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({
+    json: serviceDetail({ viewerRole: "provider", canManage: false, canConsent: false, canClaim: false }),
+  }));
+  await signInTo(page, "independent_driver");
+
+  await page.goto("/cuenta/servicios/service-1");
+
+  await expect(page.getByRole("region", { name: "Conformidad del cliente" })).toContainText("El cliente aún no registra su conformidad.");
+  await expect(page.getByRole("region", { name: "Valoración del cliente" })).toContainText("Sin valoración");
+
+  await page.unroute("**/api/provider/services/service-1");
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({
+    json: serviceDetail({ viewerRole: "provider", status: "disputed", claimOpen: true, canManage: false, canConsent: false, canClaim: false }),
+  }));
+  await page.goto("/cuenta/servicios/service-1");
+  await expect(page.getByRole("region", { name: "Conformidad del cliente" })).toContainText("Reclamo abierto");
+});
+
 test("customer detail of a service not yet completed has no rating section", async ({ page }) => {
   await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail({ status: "in_progress", completedAt: null }) }));
   await signInTo(page, "client");

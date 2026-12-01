@@ -310,7 +310,7 @@ def shape_detail(
         assignments=assignments,
         shared_trip_id=row["shared_trip_id"] if viewer_role == "provider" else None,
         amount_breakdown=_amount_breakdown(row["amount"], viewer_role),
-        rating=_customer_rating(row) if viewer_role == "customer" else None,
+        rating=_customer_rating(row),
     )
 
 
