@@ -16,6 +16,7 @@ import { MarketplaceSkeleton, SERVICE_DETAIL_LAYOUT } from "@/components/marketp
 import { ServiceDetail } from "@/components/marketplace/service-detail";
 import { PayoutSettlement } from "@/components/marketplace/payout-settlement";
 import { ServiceDocuments } from "@/components/marketplace/service-documents";
+import { ServiceMerchandiseDocument } from "@/components/marketplace/service-merchandise-document";
 import { ServiceWaybillPanel } from "@/components/marketplace/service-waybill";
 import { ServiceRating } from "@/components/marketplace/service-rating";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
@@ -364,7 +365,12 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
                 <ServiceDetail
                   documents={<>
                     <ServiceDocuments documents={documentsQuery.data} failed={documentsQuery.isError} loading={documentsQuery.isPending} />
-                    <ServiceWaybillPanel serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"} />
+                    {detail.waybillRequired !== false && <ServiceWaybillPanel serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"} />}
+                    {detail.merchandiseDocumentRequired && <ServiceMerchandiseDocument
+                      canUpload={!isProviderViewer && detail.status === "confirmed"}
+                      onChanged={() => void queryClient.invalidateQueries({ queryKey: SERVICE_DETAIL_KEY })}
+                      serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"}
+                      uploadedAt={detail.merchandiseDocumentUploadedAt ?? null} />}
                   </>}
                   settlement={settlementQuery.data ? <PayoutSettlement data={settlementQuery.data} /> : undefined}
                   cancellation={<ServiceCancellation service={detail} pending={cancelService.isPending} onCancel={() => cancelService.mutateAsync()} />}

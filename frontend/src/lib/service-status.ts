@@ -1,3 +1,4 @@
+import { merchandiseStartError } from "@/lib/merchandise-document";
 import { waybillStartError } from "@/lib/service-waybill";
 import { ServiceRequestError, type ServiceStatus } from "@/lib/marketplace-api";
 
@@ -116,7 +117,7 @@ export function serviceActionErrorMessage(cause: unknown, action: ServiceAction)
   if (cause instanceof TypeError) return NO_CONNECTION_MESSAGE;
   if (!(cause instanceof ServiceRequestError)) return GENERIC_MESSAGE;
   const { status, detail } = cause;
-  const waybillError = action === "start" ? waybillStartError(status, detail) : null;
+  const waybillError = action === "start" ? waybillStartError(status, detail) ?? merchandiseStartError(status, detail) : null;
   if (waybillError) return waybillError;
   if (status === 401) return SESSION_EXPIRED_MESSAGE;
   if (status === 409 && (action === "claim" || action === "consent") && detail) {

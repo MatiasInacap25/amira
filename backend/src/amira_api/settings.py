@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     service_evidence_bucket: str = "service-evidence"
     service_evidence_max_bytes: int = Field(default=8 * 1024 * 1024, gt=0)
     service_evidence_url_ttl_seconds: int = Field(default=300, gt=0)
+    # The customer's guia de despacho or factura for merchandise services lives in the same private evidence bucket.
+    merchandise_document_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
+    merchandise_document_url_ttl_seconds: int = Field(default=300, gt=0)
     # Chat image attachments use their own private bucket, created by an operator like the one above.
     chat_attachments_bucket: str = "chat-attachments"
     chat_attachment_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)

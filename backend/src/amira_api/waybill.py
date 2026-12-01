@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
+import unicodedata
 from typing import Literal
 from uuid import UUID
 
@@ -13,9 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from amira_api.clock import as_utc, utc_now
-from amira_api.models import FormularioServicio, Servicio, ServiceWaybill, Usuario, ViajeVehiculo
+from amira_api.models import Commune, FormularioServicio, Servicio, ServiceWaybill, TipoServicio, Usuario, ViajeVehiculo
 from amira_api.provider_tax import provider_tax_identity
 from amira_api.public_schemas import PublicResponse
+from amira_api.service_rules import WAYBILL_EXEMPT_SLUGS
 
 Party = Literal["customer", "provider"]
 
@@ -80,16 +82,37 @@ def visible_service(session: Session, service_id: UUID, *visibility, lock: bool 
     return service
 
 
+def waybill_exempt(session: Session, service_id: UUID) -> bool:
+    slug = session.scalar(
+        select(TipoServicio.slug)
+        .join(FormularioServicio, FormularioServicio.service_type_id == TipoServicio.id)
+        .join(Servicio, Servicio.form_id == FormularioServicio.id)
+        .where(Servicio.id == service_id)
+    )
+    return slug in WAYBILL_EXEMPT_SLUGS
+
+
+def _require_applicable(session: Session, service: Servicio) -> None:
+    if waybill_exempt(session, service.id):
+        raise HTTPException(404, "Este servicio no requiere carta de porte.")
+
+
 def _name(person: Usuario) -> str:
     return f"{person.first_name} {person.last_name}"
 
 
-def _content(session: Session, service: Servicio) -> WaybillContent:
-    form, quote, carrier = service.form, service.accepted_quotation, service.provider_profile
-    origin, destination = quote.origin or form.origin, quote.destination or form.destination
-    delivery_at = (service.delivery_stop.estimated_at if service.delivery_stop else None) or service.service_at or form.requested_at
-    carrier_name, carrier_rut = provider_tax_identity(carrier)
-    customer_name, customer_rut = _name(service.customer), service.customer.national_id
+def _fold(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
+
+
+def _with_commune(session: Session, address: str | None, code: str | None) -> str | None:
+    commune = session.get(Commune, code) if code else None
+    if not address or commune is None or _fold(commune.name) in _fold(address):
+        return address
+    return f"{address}, {commune.name}"
+
+
+def _crew(session: Session, service: Servicio) -> list[WaybillAssignment]:
     assignments = [
         WaybillAssignment(driver=_name(row.driver.user), plate=row.vehicle.plate)
         for row in service.assignments
@@ -103,6 +126,17 @@ def _content(session: Session, service: Servicio) -> WaybillContent:
             driver=_name(service.contracted_driver.user) if service.contracted_driver else None,
             plate=service.vehicle.plate if service.vehicle else None,
         ))
+    return sorted(assignments, key=lambda row: (row.plate or "", row.driver or ""))
+
+
+def _content(session: Session, service: Servicio) -> WaybillContent:
+    """Frozen part of the waybill; the crew is always read live and never stored (assignments stay empty here)."""
+    form, quote, carrier = service.form, service.accepted_quotation, service.provider_profile
+    origin = _with_commune(session, quote.origin or form.origin, form.origin_commune_code)
+    destination = _with_commune(session, quote.destination or form.destination, form.destination_commune_code)
+    delivery_at = (service.delivery_stop.estimated_at if service.delivery_stop else None) or service.service_at or form.requested_at
+    carrier_name, carrier_rut = provider_tax_identity(carrier)
+    customer_name, customer_rut = _name(service.customer), service.customer.national_id
     return WaybillContent(
         customer=WaybillPerson(name=customer_name, rut=customer_rut, address=origin),
         carrier=WaybillPerson(name=carrier_name or carrier.name, rut=carrier_rut, address=carrier.tax_address),
@@ -115,7 +149,7 @@ def _content(session: Session, service: Servicio) -> WaybillContent:
         freight_price=service.amount if service.amount is not None else quote.amount,
         payer="Pagado por el cargador a través de Amira",
         issue_place=origin, issued_at=as_utc(service.created_at),
-        assignments=sorted(assignments, key=lambda row: (row.plate or "", row.driver or "")),
+        assignments=[],
     )
 
 
@@ -126,8 +160,9 @@ def _can_sign(service: Servicio, party: Party | None, record: ServiceWaybill | N
 
 
 def _view(session: Session, service: Servicio, party: Party | None, record: ServiceWaybill | None) -> WaybillView:
-    content = WaybillContent.model_validate(record.snapshot) if record else _content(session, service)
-    payload = json.dumps(content.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    frozen = (WaybillContent.model_validate(record.snapshot) if record else _content(session, service)).model_copy(update={"assignments": []})
+    payload = json.dumps(frozen.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    content = frozen.model_copy(update={"assignments": _crew(session, service)})
     signatures = [signature for signature in (record.customer_signature, record.provider_signature) if signature] if record else []
     return WaybillView(
         number=f"CP-{service.id}", content=content, revision=sha256(payload.encode()).hexdigest(),
@@ -136,11 +171,13 @@ def _view(session: Session, service: Servicio, party: Party | None, record: Serv
 
 
 def read_waybill(session: Session, service: Servicio, party: Party | None = None) -> WaybillView:
+    _require_applicable(session, service)
     return _view(session, service, party, session.get(ServiceWaybill, service.id))
 
 
 def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUID, consent: WaybillConsent) -> WaybillView:
     # The caller acquired the same service lock used by start and assignment changes.
+    _require_applicable(session, service)
     if not consent.confirm:
         raise HTTPException(422, "Confirma que firmas la carta de porte.")
     record = session.get(ServiceWaybill, service.id)
@@ -153,7 +190,7 @@ def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUI
         raise HTTPException(409, "La carta de porte cambió. Revísala antes de firmar.")
 
     if record is None:
-        record = ServiceWaybill(service_id=service.id, snapshot=view.content.model_dump(mode="json"))
+        record = ServiceWaybill(service_id=service.id, snapshot=view.content.model_copy(update={"assignments": []}).model_dump(mode="json"))
         session.add(record)
     signer = session.get(Usuario, user_id)
     signature = WaybillSignature(user_id=user_id, role=party, name=_name(signer), signed_at=utc_now()).model_dump(mode="json")
@@ -167,6 +204,8 @@ def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUI
 
 
 def require_waybill_signatures(session: Session, service_id: UUID) -> None:
+    if waybill_exempt(session, service_id):
+        return
     form = session.execute(
         select(FormularioServicio.estimated_weight, FormularioServicio.package_count)
         .join(Servicio, Servicio.form_id == FormularioServicio.id)

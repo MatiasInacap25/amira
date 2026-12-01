@@ -83,7 +83,7 @@ export type ProviderProfile = {
   regionName: string | null;
   ownerName: string;
   drivers: Array<{ firstName: string; lastName: string; isOwner: boolean }>;
-  services: Array<{ serviceTypeId: string; name: string }>;
+  services: Array<{ serviceTypeId: string; name: string; slug?: string | null }>;
   vehicles: Array<{ brand: string; model: string; year: number | null; maximumWeight: string | null }>;
   ratings?: {
     averageRating: number | null;
@@ -222,6 +222,12 @@ export type ServiceDetail = ServiceListItem & {
   viewerAssigned: boolean;
   assignments: ServiceAssignment[];
   deliveryPhotoAvailable: boolean;
+  // "Transporte de mercadería" needs the customer's guía de despacho or factura before the service can start.
+  // False for tow services, which have no carta de porte.
+  waybillRequired?: boolean;
+  towedVehicle?: { make: string | null; model: string | null; plate: string } | null;
+  merchandiseDocumentRequired?: boolean;
+  merchandiseDocumentUploadedAt?: string | null;
   customerConsentAt: string | null;
   claimOpen: boolean;
   // Customer's own rating of this service, or null. Always null for the provider viewer.
@@ -283,8 +289,12 @@ export type ServiceRequestInput = {
   origin: string | null;
   destination: string | null;
   requestedAt: string | null;
-  estimatedWeight: string;
-  packageCount: number;
+  // Absent on tow requests, which describe the towed vehicle instead of the cargo.
+  estimatedWeight?: string;
+  packageCount?: number;
+  towedVehicleMake?: string;
+  towedVehicleModel?: string;
+  towedVehiclePlate?: string;
   estimatedVolume: string | null;
   description: string | null;
   cargoMeasurements: string | null;
@@ -314,6 +324,9 @@ export type ProviderRequest = {
   estimatedVolume: string | null;
   description: string | null;
   cargoMeasurements: string | null;
+  towedVehicleMake?: string | null;
+  towedVehicleModel?: string | null;
+  towedVehiclePlate?: string | null;
   serviceName: string;
   // Non-null when the request asks to join a shared trip.
   requestedTripId?: string | null;

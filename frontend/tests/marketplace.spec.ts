@@ -860,3 +860,50 @@ test("when idle the dialog closes with the close button and with Escape", async 
   await dialog.getByRole("button", { name: "Cerrar solicitud" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("tow quote asks for the towed vehicle instead of weight and packages and sends it", async ({ page }) => {
+  const bodies: Array<Record<string, unknown>> = [];
+  await page.route("**/api/service-requests", async (route) => {
+    bodies.push(route.request().postDataJSON());
+    await route.fulfill({ status: 201, json: { requestId: "request-tow-1", status: "pending" } });
+  });
+  await signInAsPhotoCustomer(page);
+  await page.route("**/api/providers/profile-images", async (route) => route.fulfill({ json: {
+    ...imageProfileResponse, services: [{ serviceTypeId: "service-type-5", name: "Servicios de grúa", slug: "grua" }],
+  } }));
+  await page.goto("/prestadores/profile-images");
+  await page.locator(".provider-profile-hero").getByRole("button", { name: "Cotizar", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Cuéntanos qué necesitas" });
+  await dialog.getByLabel("Servicio").selectOption("service-type-5");
+
+  await expect(dialog.getByLabel("Peso estimado (kg)", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel("Número de bultos", { exact: true })).toHaveCount(0);
+  for (const label of ["Marca", "Modelo", "Patente del vehículo"]) {
+    await expect(dialog.getByLabel(label, { exact: true })).toHaveAttribute("required", "");
+  }
+  await dialog.getByLabel("Región de origen").selectOption("13");
+  await dialog.getByLabel("Comuna de origen").selectOption("13114");
+  await dialog.getByLabel("Región de destino").selectOption("05");
+  await dialog.getByLabel("Comuna de destino").selectOption("05101");
+  await dialog.getByLabel("Dirección de origen", { exact: true }).fill("Av. Matta 123");
+  await dialog.getByLabel("Dirección de destino", { exact: true }).fill("Av. Brasil 1");
+  await dialog.getByLabel("Marca", { exact: true }).fill("Toyota");
+  await dialog.getByLabel("Modelo", { exact: true }).fill("Yaris");
+  await dialog.getByLabel("Patente del vehículo", { exact: true }).fill("abcd12");
+  await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
+
+  await expect(dialog.getByRole("heading", { name: "Solicitud enviada" })).toBeVisible();
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({ towedVehicleMake: "Toyota", towedVehicleModel: "Yaris", towedVehiclePlate: "abcd12" });
+  expect(bodies[0]).not.toHaveProperty("estimatedWeight");
+  expect(bodies[0]).not.toHaveProperty("packageCount");
+});
+
+test("non-tow quote keeps weight and packages and no vehicle fields", async ({ page }) => {
+  await signInAsPhotoCustomer(page);
+  const dialog = await openImageQuoteDialog(page);
+  await dialog.getByLabel("Servicio").selectOption("service-type-5");
+  await expect(dialog.getByLabel("Peso estimado (kg)", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Número de bultos", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Patente del vehículo", { exact: true })).toHaveCount(0);
+});

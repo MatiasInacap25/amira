@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Response, APIRouter, Depends, HTTPException, Query
+from fastapi import Response, APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -50,6 +50,9 @@ from amira_api.models import (
     Valoracion,
 )
 
+from amira_api.merchandise_document import (
+    MerchandiseDocumentStatus, MerchandiseDocumentUrl, signed_merchandise_document, store_merchandise_document,
+)
 from amira_api.waybill import WaybillConsent, WaybillView, read_waybill, sign_waybill, visible_service
 
 router = APIRouter(prefix="/api/customer", tags=["customer"])
@@ -183,6 +186,35 @@ def sign_customer_waybill(
     service = _lock_customer_service(session, _customer_account_id(session, current_user), service_id)
     response.headers["Cache-Control"] = "no-store"
     return sign_waybill(session, service, "customer", service.customer_id, consent)
+
+
+@router.post("/services/{service_id}/merchandise-document", response_model=MerchandiseDocumentStatus)
+def upload_merchandise_document(
+    service_id: UUID,
+    current_user: CurrentUser,
+    session: Database,
+    resolve_storage: ResolveStorage,
+    settings: AppSettings,
+    document: Annotated[UploadFile, File()],
+) -> MerchandiseDocumentStatus:
+    account_id = _customer_account_id(session, current_user)
+    return store_merchandise_document(
+        session, service_id, lambda: _lock_customer_service(session, account_id, service_id),
+        resolve_storage, settings, document,
+    )
+
+
+@router.get("/services/{service_id}/merchandise-document", response_model=MerchandiseDocumentUrl)
+def get_customer_merchandise_document(
+    service_id: UUID, current_user: CurrentUser, session: Database, resolve_storage: ResolveStorage,
+    settings: AppSettings, response: Response,
+) -> MerchandiseDocumentUrl:
+    account_id = _customer_account_id(session, current_user)
+    response.headers["Cache-Control"] = "no-store"
+    return signed_merchandise_document(
+        session, service_id, (Servicio.customer_id == account_id,), resolve_storage,
+        settings.merchandise_document_url_ttl_seconds,
+    )
 
 
 @router.get("/services/{service_id}/documents", response_model=list[TaxDocumentView])
