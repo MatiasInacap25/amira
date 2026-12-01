@@ -365,7 +365,7 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
                 <ServiceDetail
                   documents={<>
                     <ServiceDocuments documents={documentsQuery.data} failed={documentsQuery.isError} loading={documentsQuery.isPending} />
-                    <ServiceWaybillPanel serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"} />
+                    {detail.waybillRequired !== false && <ServiceWaybillPanel serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"} />}
                     {detail.merchandiseDocumentRequired && <ServiceMerchandiseDocument
                       canUpload={!isProviderViewer && detail.status === "confirmed"}
                       onChanged={() => void queryClient.invalidateQueries({ queryKey: SERVICE_DETAIL_KEY })}

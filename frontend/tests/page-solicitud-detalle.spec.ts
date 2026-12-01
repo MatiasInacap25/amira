@@ -384,3 +384,14 @@ test("a normal request without a shared trip does not show the join label", asyn
   await expect(page.getByRole("heading", { name: "Resumen" })).toBeVisible();
   await expect(page.getByText("Solicitud para unirse a un viaje compartido")).toHaveCount(0);
 });
+
+test("tow request shows the towed vehicle in the cargo details", async ({ page }) => {
+  await mockProviderRequest(page, async (route) => route.fulfill({
+    json: providerRequest({ towedVehicleMake: "Toyota", towedVehicleModel: "Yaris", towedVehiclePlate: "ABCD12", estimatedWeight: null }),
+  }));
+  await signInAsSmsVerifiedProvider(page);
+
+  await expect(fact(page, "Marca del vehículo")).toHaveText("Toyota");
+  await expect(fact(page, "Modelo del vehículo")).toHaveText("Yaris");
+  await expect(fact(page, "Patente del vehículo")).toHaveText("ABCD12");
+});

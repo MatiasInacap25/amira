@@ -31,7 +31,7 @@ Objective: for the "Transporte de mercadería" service type, the customer upload
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1–S4 | Delegated (Sonnet subagent, user request) | done | see Log L3 |
+| T1 | S1–S4 | Delegated (Sonnet subagent, user request) | done | 74029f3 |
 
 ## Log
 - L1 (2026-11-30) User request: "no correspondria que se cree la carte de porte en la mayoria de los servicios y que para el transporte de mercaderia si hacer la guia de despacho"; then "si, agrégalo".

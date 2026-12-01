@@ -23,6 +23,11 @@ class PublicProviderService(PublicResponse):
     name: str
 
 
+class PublicProfileService(PublicProviderService):
+    # Lets the request form adapt to the type (a tow request asks for the vehicle instead of cargo data).
+    slug: str | None = None
+
+
 class PublicServiceItem(PublicResponse):
     profile_id: UUID
     provider_name: str
@@ -117,7 +122,7 @@ class PublicProviderProfile(PublicResponse):
     region_name: str | None = None
     owner_name: str
     drivers: list[PublicProviderDriver]
-    services: list[PublicProviderService]
+    services: list[PublicProfileService]
     vehicles: list[PublicProviderVehicle]
     ratings: PublicProviderRatingSummary
 
@@ -142,6 +147,9 @@ class ServiceRequestCreate(BaseModel):
     estimated_volume: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=3)
     description: str | None = Field(default=None, max_length=4000)
     cargo_measurements: str | None = Field(default=None, max_length=2000)
+    towed_vehicle_make: str | None = Field(default=None, max_length=60)
+    towed_vehicle_model: str | None = Field(default=None, max_length=60)
+    towed_vehicle_plate: str | None = Field(default=None, max_length=10)
     accepts_sharing: bool = False
     # Joining a shared trip: origin and destination are then the customer's pickup and delivery addresses.
     requested_trip_id: UUID | None = None
@@ -195,6 +203,9 @@ class ProviderRequestItem(PublicResponse):
     estimated_volume: Decimal | None
     description: str | None
     cargo_measurements: str | None
+    towed_vehicle_make: str | None = None
+    towed_vehicle_model: str | None = None
+    towed_vehicle_plate: str | None = None
     service_name: str
     chat_id: UUID | None
     origin_commune_code: str | None = None

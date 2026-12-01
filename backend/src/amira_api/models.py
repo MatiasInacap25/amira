@@ -368,6 +368,10 @@ class FormularioServicio(Base):
     is_exclusive: Mapped[bool] = mapped_column("es_exclusivo", Boolean, nullable=False, server_default=text("false"))
     requested_trip_id: Mapped[UUID | None] = mapped_column("ID_Viaje", ForeignKey("Viaje.ID", ondelete="SET NULL"), index=True)
     cargo_measurements: Mapped[str | None] = mapped_column("Detalle_Carga_Medidas", Text)
+    # Tow requests ("grua") carry the towed vehicle instead of weight and package count.
+    towed_vehicle_make: Mapped[str | None] = mapped_column("Vehiculo_Remolcado_Marca", String(60))
+    towed_vehicle_model: Mapped[str | None] = mapped_column("Vehiculo_Remolcado_Modelo", String(60))
+    towed_vehicle_plate: Mapped[str | None] = mapped_column("Vehiculo_Remolcado_Patente", String(10))
 
     selected_profile: Mapped[Perfil | None] = relationship(foreign_keys=[profile_id])
     service_type: Mapped[TipoServicio] = relationship(back_populates="form_requests")

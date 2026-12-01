@@ -14,9 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from amira_api.clock import as_utc, utc_now
-from amira_api.models import Commune, FormularioServicio, Servicio, ServiceWaybill, Usuario, ViajeVehiculo
+from amira_api.models import Commune, FormularioServicio, Servicio, ServiceWaybill, TipoServicio, Usuario, ViajeVehiculo
 from amira_api.provider_tax import provider_tax_identity
 from amira_api.public_schemas import PublicResponse
+from amira_api.service_rules import WAYBILL_EXEMPT_SLUGS
 
 Party = Literal["customer", "provider"]
 
@@ -79,6 +80,21 @@ def visible_service(session: Session, service_id: UUID, *visibility, lock: bool 
     if lock and session.scalar(select(Servicio.id).where(Servicio.id == service_id, *visibility)) is None:
         raise HTTPException(404, "No se encontró el servicio.")
     return service
+
+
+def waybill_exempt(session: Session, service_id: UUID) -> bool:
+    slug = session.scalar(
+        select(TipoServicio.slug)
+        .join(FormularioServicio, FormularioServicio.service_type_id == TipoServicio.id)
+        .join(Servicio, Servicio.form_id == FormularioServicio.id)
+        .where(Servicio.id == service_id)
+    )
+    return slug in WAYBILL_EXEMPT_SLUGS
+
+
+def _require_applicable(session: Session, service: Servicio) -> None:
+    if waybill_exempt(session, service.id):
+        raise HTTPException(404, "Este servicio no requiere carta de porte.")
 
 
 def _name(person: Usuario) -> str:
@@ -155,11 +171,13 @@ def _view(session: Session, service: Servicio, party: Party | None, record: Serv
 
 
 def read_waybill(session: Session, service: Servicio, party: Party | None = None) -> WaybillView:
+    _require_applicable(session, service)
     return _view(session, service, party, session.get(ServiceWaybill, service.id))
 
 
 def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUID, consent: WaybillConsent) -> WaybillView:
     # The caller acquired the same service lock used by start and assignment changes.
+    _require_applicable(session, service)
     if not consent.confirm:
         raise HTTPException(422, "Confirma que firmas la carta de porte.")
     record = session.get(ServiceWaybill, service.id)
@@ -186,6 +204,8 @@ def sign_waybill(session: Session, service: Servicio, party: Party, user_id: UUI
 
 
 def require_waybill_signatures(session: Session, service_id: UUID) -> None:
+    if waybill_exempt(session, service_id):
+        return
     form = session.execute(
         select(FormularioServicio.estimated_weight, FormularioServicio.package_count)
         .join(Servicio, Servicio.form_id == FormularioServicio.id)

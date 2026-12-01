@@ -107,7 +107,7 @@ def test_public_profile_returns_real_provider_and_linked_driver_names_but_only_a
     session = FakeSession([
         FakeResult(row=PROFILE),
         FakeResult(rows=[{"first_name": "Pedro", "last_name": "Soto", "is_owner": False}]),
-        FakeResult(rows=[{"service_type_id": SERVICE_TYPE_ID, "name": "Mudanzas"}]),
+        FakeResult(rows=[{"service_type_id": SERVICE_TYPE_ID, "name": "Mudanzas", "slug": "mudanzas"}]),
         FakeResult(rows=[{"brand": "Volvo", "model": "FH", "year": 2022, "maximum_weight": "18000.00"}]),
         FakeResult(row={"average_rating": 4.5, "rating_count": 2}),
         FakeResult(rows=[{"rating": 5, "comment": "Buen servicio", "created_at": datetime(2026, 10, 4, tzinfo=timezone.utc)}]),
@@ -128,7 +128,7 @@ def test_public_profile_returns_real_provider_and_linked_driver_names_but_only_a
         "regionName": None,
         "ownerName": "Ana Pérez",
         "drivers": [{"firstName": "Pedro", "lastName": "Soto", "isOwner": False}],
-        "services": [{"serviceTypeId": str(SERVICE_TYPE_ID), "name": "Mudanzas"}],
+        "services": [{"serviceTypeId": str(SERVICE_TYPE_ID), "name": "Mudanzas", "slug": "mudanzas"}],
         "vehicles": [{"brand": "Volvo", "model": "FH", "year": 2022, "maximumWeight": "18000.00"}],
         "ratings": {
             "averageRating": 4.5,
@@ -392,6 +392,7 @@ def test_quote_request_uses_server_account_actor_and_creates_only_request():
         FakeResult(row=(ACCOUNT_ID, "client")),
         FakeResult(scalar=SERVICE_TYPE_ID),
         FakeResult(rows=[("13101",), ("05101",)]),
+        FakeResult(scalar="mudanzas"),  # service type slug
     ])
     body = {
         "profileId": str(PROFILE_ID),
@@ -446,6 +447,7 @@ def _quote_session():
         FakeResult(row=(ACCOUNT_ID, "client")),
         FakeResult(scalar=SERVICE_TYPE_ID),
         FakeResult(rows=[("13101",), ("05101",)]),
+        FakeResult(scalar="mudanzas"),  # service type slug
     ])
 
 
@@ -520,6 +522,7 @@ def test_quote_request_accepts_omitted_volume_and_requested_at():
         FakeResult(row=(ACCOUNT_ID, "client")),
         FakeResult(scalar=SERVICE_TYPE_ID),
         FakeResult(rows=[("13101",), ("05101",)]),
+        FakeResult(scalar="mudanzas"),  # service type slug
     ])
 
     response = run_request("POST", "/api/service-requests", session, json_body={

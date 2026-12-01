@@ -64,6 +64,12 @@ export function ServiceDetail({ service, actions, assignmentEditor, deliveryPhot
           <dt>Destino</dt>
           <dd>{locationLabel(service.destinationAddress, service.destinationCommune, service.destinationRegion)}</dd>
         </div>
+        {service.towedVehicle && (
+          <div>
+            <dt>Vehículo a remolcar</dt>
+            <dd>{[[service.towedVehicle.make, service.towedVehicle.model].filter(Boolean).join(" "), service.towedVehicle.plate].filter(Boolean).join(" · ")}</dd>
+          </div>
+        )}
         <div>
           <dt>Fecha del servicio</dt>
           <dd>{formatServiceDateTime(service.serviceAt)}</dd>

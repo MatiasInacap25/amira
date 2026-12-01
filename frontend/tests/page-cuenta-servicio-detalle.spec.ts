@@ -1704,3 +1704,24 @@ test("provider opens the customer's guía when it exists", async ({ page }) => {
   await page.getByRole("region", { name: "Guía de despacho o factura" }).getByRole("button", { name: "Ver guía o factura" }).click();
   await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/factura.pdf")).resolves.toBeUndefined();
 });
+
+for (const side of ["customer", "provider"] as const) {
+  test(`${side} sees the towed vehicle and no carta de porte for a tow service`, async ({ page }) => {
+    const waybillCalls: string[] = [];
+    await page.route(`**/api/${side}/services/service-1/waybill`, async (route) => {
+      waybillCalls.push(route.request().method());
+      await route.fulfill({ status: 404, json: { detail: "Este servicio no requiere carta de porte." } });
+    });
+    await mockServiceDetail(page, side, async (route) => route.fulfill({ json: serviceDetail({
+      viewerRole: side, status: "confirmed", serviceTypeName: "Servicios de grúa", canManage: side === "provider", canClaim: false, canConsent: false,
+      waybillRequired: false, towedVehicle: { make: "Toyota", model: "Yaris", plate: "ABCD12" },
+    }) }));
+    await signInTo(page, side === "provider" ? "company_owner" : "client");
+    await page.goto("/cuenta/servicios/service-1");
+
+    await expect(page.getByRole("heading", { level: 1, name: "Servicios de grúa" })).toBeVisible();
+    await expect(page.locator(".account-service-detail-facts")).toContainText("Toyota Yaris · ABCD12");
+    await expect(page.getByRole("heading", { name: "Carta de porte" })).toHaveCount(0);
+    expect(waybillCalls).toEqual([]);
+  });
+}
