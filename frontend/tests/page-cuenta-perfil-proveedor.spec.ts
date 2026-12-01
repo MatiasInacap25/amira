@@ -133,7 +133,7 @@ type Policy = {
 };
 
 const currentContract: Contract = {
-  version: "2026-11-29", title: "Contrato de mandato de cobro con Amira",
+  version: "2026-12-02", title: "Contrato de mandato de cobro con Amira",
   body: "1. Mandato de cobro. Amira cobra en nombre del transportista.\n\n2. Comisión. 10 % con IVA incluido.",
   notice: "Borrador para la demo, no revisado por un abogado.", accepted: true, accepted_at: "2026-11-29T15:30:00Z",
 };
@@ -853,7 +853,7 @@ test("the contract is read, accepted once and drops out of the publish checklist
 
   const section = contractSection(page);
   await expect(section.getByRole("heading", { name: "Contrato de mandato de cobro con Amira" })).toBeVisible();
-  await expect(section.getByText("Versión 2026-11-29")).toBeVisible();
+  await expect(section.getByText("Versión 2026-12-02")).toBeVisible();
   await expect(section.getByText("Borrador para la demo, no revisado por un abogado.")).toHaveCount(0);
   await expect(section.getByRole("region", { name: "Texto del contrato" })).toContainText("10 % con IVA incluido");
   await expect(main(page).getByRole("listitem")).toHaveText(["Aceptar el contrato vigente"]);
@@ -865,7 +865,7 @@ test("the contract is read, accepted once and drops out of the publish checklist
 
   await expect(section.getByText("Aceptado el 29-11-2026")).toBeVisible();
   await expect(section.getByRole("button", { name: "Aceptar contrato" })).toHaveCount(0);
-  expect(state.acceptBodies).toEqual([{ version: "2026-11-29" }]);
+  expect(state.acceptBodies).toEqual([{ version: "2026-12-02" }]);
   await expect(main(page).getByText("Falta para publicar tu perfil:")).toHaveCount(0);
 });
 

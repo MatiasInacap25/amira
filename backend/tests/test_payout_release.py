@@ -21,7 +21,7 @@ from amira_api.clock import utc_now
 from amira_api.models import CuentaDesembolso, Desembolso, Reclamo, Servicio
 from amira_api.payout_provider import PayoutProviderError, PayoutRequest, PayoutResult
 from amira_api.payout_service import commission_for, release_due_payouts
-from amira_api.settings import get_settings
+from amira_api.settings import Settings, get_settings
 from amira_api.simulated_payout_provider import SimulatedPayoutProvider
 from claim_support import add_approved_payment, add_payout_account, complete, db  # noqa: F401  (fixture re-export)
 from test_provider_service_actions import Fleet, fleet  # noqa: F401  (fixture re-export)
@@ -76,11 +76,11 @@ def test_consented_service_is_released_before_the_deadline(db, fleet: Fleet):
     assert summary.released == 1
     released = _desembolsos(db, fleet.service_a)
     assert len(released) == 1
-    assert released[0].net_amount == 135000
+    assert released[0].net_amount == 127500
     assert released[0].currency == "CLP"
     assert released[0].beneficiary_profile_id == fleet.company.id
     assert released[0].provider_payout_id == f"po_service:{fleet.service_a.id}:payout"
-    assert provider.requests[0].amount == 135000
+    assert provider.requests[0].amount == 127500
     assert provider.requests[0].destination_account_id.startswith("acct_")
 
 
@@ -137,6 +137,22 @@ def test_zero_percent_commission_releases_the_gross_amount(db, fleet: Fleet):
 
     assert _desembolsos(db, fleet.service_a)[0].net_amount == 150000
     assert provider.requests[0].amount == 150000
+
+
+def test_default_commission_is_fifteen_percent_of_the_gross(db, fleet: Fleet, monkeypatch):
+    monkeypatch.delenv("PAYOUT_COMMISSION_PERCENT", raising=False)
+    monkeypatch.setattr("amira_api.payout_service.get_settings", lambda: Settings(_env_file=None))
+    complete(db, fleet.service_a, consent=True)
+    _funded(db, fleet, fleet.service_a, Decimal("80000"))
+
+    release_due_payouts(db, utc_now(), RecordingPayoutProvider())
+
+    assert _desembolsos(db, fleet.service_a)[0].net_amount == 68000  # commission 12,000
+
+
+def test_default_commission_rounds_half_up_to_whole_pesos():
+    assert commission_for(Decimal("80000"), Settings(_env_file=None).payout_commission_percent) == 12000
+    assert commission_for(Decimal("12345"), 15) == 1852  # 1851.75
 
 
 def test_commission_defaults_to_the_payout_commission_setting(db, fleet: Fleet, monkeypatch):

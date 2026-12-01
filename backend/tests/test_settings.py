@@ -21,8 +21,8 @@ def test_service_evidence_settings_have_safe_defaults() -> None:
     assert settings.service_claim_window_hours == 24
 
 
-def test_payout_commission_defaults_to_ten_percent() -> None:
-    assert Settings(_env_file=None).payout_commission_percent == 10
+def test_payout_commission_defaults_to_fifteen_percent() -> None:
+    assert Settings(_env_file=None).payout_commission_percent == 15
 
 
 def test_payout_commission_accepts_zero_and_values_below_one_hundred() -> None:

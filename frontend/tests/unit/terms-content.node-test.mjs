@@ -6,7 +6,7 @@ register("../support/alias-loader.mjs", import.meta.url);
 const { TERMS_VERSION, TERMS_TITLE, TERMS_SECTIONS, splitStrong } = await import("../../src/lib/legal/terms.ts");
 
 test("terms version is the fixed contract string shared with the backend", () => {
-  assert.equal(TERMS_VERSION, "2026-12-01");
+  assert.equal(TERMS_VERSION, "2026-12-02");
 });
 
 test("terms title matches the dialog heading the spec quotes", () => {
@@ -46,7 +46,7 @@ test("draft note from the legal document is dropped while placeholders stay", ()
 test("key sentences are transcribed verbatim", () => {
   const serialized = JSON.stringify(TERMS_SECTIONS);
   assert.equal(serialized.includes("**Amira es un intermediario, no una empresa de transporte.**"), true);
-  assert.equal(serialized.includes("La comisión de Amira es $8.000 ($6.723 + $1.277 de IVA). El Transportista recibe $72.000."), true);
+  assert.equal(serialized.includes("La comisión de Amira es $12.000 ($10.084 + $1.916 de IVA). El Transportista recibe $68.000."), true);
   assert.equal(serialized.includes("Se devuelve el **90 %**. Amira retiene el **10 %** por gastos de gestión"), true);
 });
 

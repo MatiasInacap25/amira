@@ -70,8 +70,8 @@ def test_provider_service_detail_shows_the_commission_and_what_the_carrier_recei
         "total": 150000,
         "net": 126050,
         "iva": 23950,
-        "commission": 15000,
-        "commissionNet": 12605,
-        "commissionIva": 2395,
-        "carrierAmount": 135000,
+        "commission": 22500,
+        "commissionNet": 18908,
+        "commissionIva": 3592,
+        "carrierAmount": 127500,
     }

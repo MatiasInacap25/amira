@@ -98,7 +98,7 @@ def test_valid_terms_version_stores_one_acceptance_row_with_timestamp_and_user_a
     user = next(item for item in session.added if isinstance(item, Usuario))
     assert [type(item) for item in session.added] == [Usuario]
     assert params["ID_Usuario"] == user.id == response.user_id
-    assert params["Version"] == TERMS_VERSION == "2026-12-01"
+    assert params["Version"] == TERMS_VERSION == "2026-12-02"
     assert isinstance(params["Fecha_Aceptacion"], datetime)
     assert params["Fecha_Aceptacion"].tzinfo is not None
     assert params["IP"] == "203.0.113.7"

@@ -177,7 +177,7 @@ test("registration waits for email confirmation before asking for account detail
   expect(signup?.body?.password).toBe("un-password-seguro");
   expect(signup?.body?.data).toEqual({});
   const termsDraft = JSON.parse(await page.evaluate(() => window.sessionStorage.getItem("amira-registration-draft") ?? "{}")) as { acceptedTermsVersion?: string };
-  expect(termsDraft.acceptedTermsVersion).toBe("2026-12-01");
+  expect(termsDraft.acceptedTermsVersion).toBe("2026-12-02");
   expect(JSON.stringify(signup?.body)).not.toContain("12.345.678-5");
   const draft = await page.evaluate(() => sessionStorage.getItem("amira-registration-draft"));
   expect(draft).not.toContain("un-password-seguro");
@@ -225,7 +225,7 @@ test("login requires SMS, retries a rejected challenge, and provisions only afte
   await expect(page).toHaveURL(/\/servicios$/);
   const provisionRequest = mocks.events.find((event) => event.path === "/api/account/provision");
   expect(provisionRequest?.authorization).toBe(`Bearer ${accessToken("aal2", "refreshed-aal2-token")}`);
-  expect(provisionRequest?.body).toEqual({ role: "client", first_name: "Camila", last_name: "Rojas", national_id: "12345678-5", birth_date: "1990-01-01", phone: "+56912345678", accepted_terms_version: "2026-12-01" });
+  expect(provisionRequest?.body).toEqual({ role: "client", first_name: "Camila", last_name: "Rojas", national_id: "12345678-5", birth_date: "1990-01-01", phone: "+56912345678", accepted_terms_version: "2026-12-02" });
   expect(mocks.events.some((event) => event.method === "POST" && event.path === "/factors" && event.body?.phone === "+56912345678")).toBe(true);
   expect(mocks.events.filter((event) => event.path === "/factors/factor-sms-1/challenge")).toHaveLength(2);
 });
@@ -271,7 +271,7 @@ test("confirmed registration supports company fields and surfaces unavailable dr
   await page.getByRole("button", { name: "Completar registro" }).click();
   await expect(page).toHaveURL(/\/servicios$/);
   const company = mocks.events.find((event) => event.path === "/api/account/provision");
-  expect(company?.body).toEqual({ role: "company_owner", first_name: "Ana", last_name: "Pérez", national_id: "12345678-5", birth_date: "1990-01-01", phone: "+56912345678", display_name: "Transportes Sur", company_tax_id: "76123456-0", also_driver: false, commune_code: "13101", accepted_terms_version: "2026-12-01" });
+  expect(company?.body).toEqual({ role: "company_owner", first_name: "Ana", last_name: "Pérez", national_id: "12345678-5", birth_date: "1990-01-01", phone: "+56912345678", display_name: "Transportes Sur", company_tax_id: "76123456-0", also_driver: false, commune_code: "13101", accepted_terms_version: "2026-12-02" });
 });
 
 test("registration validates phone and RUT inline before creating the account", async ({ page }) => {
