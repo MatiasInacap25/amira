@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildProviderRequestsQuery,
   customerDisplayName,
+  formatCargoQuantity,
   formatRouteEndpoint,
   isProviderRole,
   nextProviderRequestOffset,
@@ -106,4 +107,13 @@ test("shows rows and load-more once the current tab's data is loaded", () => {
     resolveInboxPanel({ pending: false, placeholder: false, hasItems: false, hasNextPage: false }),
     { busy: false, showRows: true, showLoadMore: false },
   );
+});
+
+test("cargo quantities keep decimals instead of reading as thousands", () => {
+  assert.equal(formatCargoQuantity("3.000"), "3");
+  assert.equal(formatCargoQuantity("2.500"), "2,5");
+  assert.equal(formatCargoQuantity("3.5"), "3,5");
+  assert.equal(formatCargoQuantity("1500.00"), "1.500");
+  assert.equal(formatCargoQuantity("0.125"), "0,125");
+  assert.equal(formatCargoQuantity("abc"), "abc");
 });

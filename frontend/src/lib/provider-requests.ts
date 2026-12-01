@@ -73,3 +73,11 @@ export function pendingBadgeLabel(count: number): string | undefined {
   if (count <= 0) return undefined;
   return count > 99 ? "99+" : String(count);
 }
+
+const CARGO_QUANTITY = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
+
+// The API sends decimals as strings with fixed scale ("3.000"); parse them so es-CL does not read the dot as thousands.
+export function formatCargoQuantity(value: string): string {
+  const parsed = Number(value);
+  return value.trim() === "" || !Number.isFinite(parsed) ? value : CARGO_QUANTITY.format(parsed);
+}
