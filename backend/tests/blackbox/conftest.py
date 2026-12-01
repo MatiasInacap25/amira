@@ -208,7 +208,7 @@ def request_body(seed):
             "originCommuneCode": "13101", "destinationCommuneCode": "05101",
             "origin": "Pickup street 123", "destination": "Delivery street 456",
             "requestedAt": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
-            "description": "Furniture transport", "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1}
+            "description": "Furniture transport", "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1, "packageCount": 1}
 
 
 @pytest.fixture
@@ -269,6 +269,12 @@ def assigned_service(api, headers, paid_service, seed):
 
 @pytest.fixture
 def running_service(api, headers, assigned_service):
+    for side, actor in (("customer", "customer"), ("provider", "driver")):
+        path = f"/api/{side}/services/{assigned_service['service']}/waybill"
+        draft = api.get(path, headers=headers(actor))
+        assert draft.status_code == 200, draft.text
+        signed = api.post(path, headers=headers(actor), json={"confirm": True, "revision": draft.json()["revision"]})
+        assert signed.status_code == 200, signed.text
     response = api.post(f"/api/provider/services/{assigned_service['service']}/start", headers=headers('driver'),
                        json={'latitude': -33.4489, 'longitude': -70.6693, 'accuracy': 12.5})
     assert response.status_code == 200, response.text

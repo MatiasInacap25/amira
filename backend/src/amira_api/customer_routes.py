@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Response, APIRouter, Depends, HTTPException, Query
 from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -49,6 +49,8 @@ from amira_api.models import (
     Usuario,
     Valoracion,
 )
+
+from amira_api.waybill import WaybillConsent, WaybillView, read_waybill, sign_waybill, visible_service
 
 router = APIRouter(prefix="/api/customer", tags=["customer"])
 MAX_PAGE_SIZE = 50
@@ -164,6 +166,23 @@ def list_customer_services(
         for row in rows
     ]
     return CustomerServicePage(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get("/services/{service_id}/waybill", response_model=WaybillView)
+def get_customer_waybill(service_id: UUID, current_user: CurrentUser, session: Database, response: Response) -> WaybillView:
+    account_id = _customer_account_id(session, current_user)
+    service = visible_service(session, service_id, Servicio.customer_id == account_id)
+    response.headers["Cache-Control"] = "no-store"
+    return read_waybill(session, service, "customer")
+
+
+@router.post("/services/{service_id}/waybill", response_model=WaybillView)
+def sign_customer_waybill(
+    service_id: UUID, consent: WaybillConsent, current_user: CurrentUser, session: Database, response: Response,
+) -> WaybillView:
+    service = _lock_customer_service(session, _customer_account_id(session, current_user), service_id)
+    response.headers["Cache-Control"] = "no-store"
+    return sign_waybill(session, service, "customer", service.customer_id, consent)
 
 
 @router.get("/services/{service_id}/documents", response_model=list[TaxDocumentView])

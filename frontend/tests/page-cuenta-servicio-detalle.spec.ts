@@ -1564,3 +1564,46 @@ test("customer detail has no link back to the provider panel", async ({ page }) 
   await expect(page.locator("main .account-service-back")).toBeVisible();
   await expect(page.locator("main").getByRole("link", { name: "Volver al panel" })).toHaveCount(0);
 });
+
+for (const side of ["customer", "provider"] as const) {
+  test(`${side} signs the carta de porte and can open the printable page`, async ({ page }) => {
+    const person = { name: "Ana Pérez", rut: "12345678-5", address: "Calle Origen 1" };
+    const content = {
+      customer: person, carrier: { name: "Transportes Demo", rut: null, address: null },
+      consignee: { ...person, address: "Calle Destino 2" }, description: "Tres cajas", weightKg: "25.50",
+      packageCount: null, origin: "Calle Origen 1", destination: "Calle Destino 2", deliveryAt: "2026-11-30T15:00:00Z",
+      issuedAt: "2026-11-29T15:00:00Z", issuePlace: "Calle Origen 1", freightPrice: "45000",
+      payer: "Pagado por el cargador a través de Amira", assignments: [{ driver: "Luis Pérez", plate: "ABCD12" }],
+    };
+    const existingRole = side === "customer" ? "provider" : "customer";
+    let signatures = [{ role: existingRole, userId: "previous", name: "Firma previa", signedAt: "2026-11-30T13:00:00Z" }];
+    const posts: unknown[] = [];
+    await mockServiceDetail(page, side, async (route) => route.fulfill({ json: serviceDetail({
+      viewerRole: side, status: "confirmed", canManage: side === "provider", canClaim: false, canConsent: false,
+    }) }));
+    await page.route(`**/api/${side}/services/service-1/waybill`, async (route) => {
+      if (route.request().method() === "POST") {
+        posts.push(route.request().postDataJSON());
+        signatures = [...signatures, { role: side, userId: "new", name: "Firma nueva", signedAt: "2026-11-30T14:00:00Z" }];
+      }
+      await route.fulfill({ json: { number: "CP-service-1", content, signatures, canSign: signatures.length === 1, revision: "draft" } });
+    });
+    await signInTo(page, side === "provider" ? "company_owner" : "client");
+    await page.goto("/cuenta/servicios/service-1");
+    const panel = page.getByRole("region", { name: "Carta de porte" });
+    await expect(panel.getByRole("button", { name: "Firmar", exact: true })).toBeDisabled();
+    await panel.getByRole("checkbox", { name: "Firmo la carta de porte" }).check();
+    await panel.getByRole("button", { name: "Firmar", exact: true }).click();
+    await expect(panel.getByText("Firma nueva")).toBeVisible();
+    expect(posts).toEqual([{ confirm: true, revision: "draft" }]);
+    await panel.getByRole("link", { name: "Ver carta imprimible" }).click();
+    await expect(page.getByRole("heading", { name: "Carta de porte" })).toBeVisible();
+    await expect(page.getByText("El conductor debe portar esta carta durante el traslado.")).toBeVisible();
+    await expect(page.getByText("No informado", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Firma previa")).toBeVisible();
+    await expect(page.getByText("Firma nueva")).toBeVisible();
+    await page.evaluate(() => { window.print = () => { document.body.dataset.printCalled = "yes"; }; });
+    await page.getByRole("button", { name: "Imprimir" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-print-called", "yes");
+  });
+}

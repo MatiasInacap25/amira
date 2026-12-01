@@ -16,6 +16,7 @@ import { MarketplaceSkeleton, SERVICE_DETAIL_LAYOUT } from "@/components/marketp
 import { ServiceDetail } from "@/components/marketplace/service-detail";
 import { PayoutSettlement } from "@/components/marketplace/payout-settlement";
 import { ServiceDocuments } from "@/components/marketplace/service-documents";
+import { ServiceWaybillPanel } from "@/components/marketplace/service-waybill";
 import { ServiceRating } from "@/components/marketplace/service-rating";
 import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/site-navigation";
 import { accountApiFetch } from "@/lib/auth/account-api";
@@ -361,7 +362,10 @@ export function ServiceDetailView({ serviceId }: { serviceId: string }) {
             <MarketplaceSkeleton label="Cargando servicio…" layout={SERVICE_DETAIL_LAYOUT} loading={loading} name="service-detail">
               {detail && (
                 <ServiceDetail
-                  documents={<ServiceDocuments documents={documentsQuery.data} failed={documentsQuery.isError} loading={documentsQuery.isPending} />}
+                  documents={<>
+                    <ServiceDocuments documents={documentsQuery.data} failed={documentsQuery.isError} loading={documentsQuery.isPending} />
+                    <ServiceWaybillPanel serviceId={serviceId} side={isProviderViewer ? "provider" : "customer"} />
+                  </>}
                   settlement={settlementQuery.data ? <PayoutSettlement data={settlementQuery.data} /> : undefined}
                   cancellation={<ServiceCancellation service={detail} pending={cancelService.isPending} onCancel={() => cancelService.mutateAsync()} />}
                   actions={isProviderViewer ? (

@@ -261,6 +261,8 @@ test("public provider profile shows real names and services, while quote request
   await page.getByLabel("Comuna de destino").selectOption("05101");
   await page.getByLabel("Dirección de origen", { exact: true }).fill("Av. Matta 123");
   await page.getByLabel("Dirección de destino", { exact: true }).fill("Av. Brasil 1");
+  await page.getByLabel("Peso estimado (kg)", { exact: true }).fill("10");
+  await page.getByLabel("Número de bultos", { exact: true }).fill("2");
   await page.getByRole("button", { name: "Enviar solicitud" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Inicia sesión con un correo confirmado");
   await expect(page.getByRole("dialog").getByRole("link", { name: "Iniciar sesión" })).toHaveAttribute("href", "/login?next=%2Fprestadores%2Fprofile-test-1");
@@ -328,7 +330,8 @@ test("quote request makes origin and destination addresses required and drops th
   const dialog = page.getByRole("dialog", { name: "Cuéntanos qué necesitas" });
   await expect(dialog.getByLabel("Dirección de origen", { exact: true })).toHaveAttribute("required", "");
   await expect(dialog.getByLabel("Dirección de destino", { exact: true })).toHaveAttribute("required", "");
-  await expect(dialog.getByLabel("Peso estimado (kg) (opcional)")).toBeVisible();
+  await expect(dialog.getByLabel("Peso estimado (kg)", { exact: true })).toHaveAttribute("required", "");
+  await expect(dialog.getByLabel("Número de bultos", { exact: true })).toHaveAttribute("required", "");
   await expect(dialog.getByLabel("Volumen estimado (m³) (opcional)")).toBeVisible();
   await expect(dialog.getByLabel("Medidas de la carga")).toHaveCount(0);
 });
@@ -356,6 +359,8 @@ test("quote request requires date and time together and allows both empty", asyn
   await dialog.getByLabel("Comuna de destino").selectOption("05101");
   await dialog.getByLabel("Dirección de origen", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de destino", { exact: true }).fill("Av. Brasil 1");
+  await dialog.getByLabel("Peso estimado (kg)", { exact: true }).fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
 
   await dialog.getByLabel("Fecha deseada").fill("2099-01-15");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
@@ -587,6 +592,8 @@ async function fillRequiredQuote(dialog: ReturnType<Page["getByRole"]>) {
   await dialog.getByLabel("Comuna de destino").selectOption("05101");
   await dialog.getByLabel("Dirección de origen", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de destino", { exact: true }).fill("Av. Brasil 1");
+  await dialog.getByLabel("Peso estimado (kg)", { exact: true }).fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
 }
 
 const photoCustomer = {
@@ -722,7 +729,7 @@ test("quote modal sends acceptsSharing false when the customer leaves the sharin
   await signInAsPhotoCustomer(page);
   const dialog = await openImageQuoteDialog(page);
   await expect(dialog.getByLabel("¿Aceptas compartir el vehículo con otro cliente?")).toHaveValue("false");
-  await expect(dialog.locator("#quote-weight")).not.toHaveAttribute("required", "");
+  await expect(dialog.locator("#quote-weight")).toHaveAttribute("required", "");
   await expect(dialog.locator("#quote-volume")).not.toHaveAttribute("required", "");
   await fillRequiredQuote(dialog);
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
@@ -752,7 +759,7 @@ test("quote modal sends acceptsSharing true when the customer chooses Sí", asyn
 
   await expect(dialog.getByRole("heading", { name: "Solicitud enviada" })).toBeVisible();
   expect(bodies).toHaveLength(1);
-  expect(bodies[0]).toMatchObject({ acceptsSharing: true, estimatedWeight: "10", estimatedVolume: "1" });
+  expect(bodies[0]).toMatchObject({ acceptsSharing: true, estimatedWeight: "10", estimatedVolume: "1", packageCount: 2 });
 });
 
 test("a normal quote request without a shared trip sends no requestedTripId", async ({ page }) => {

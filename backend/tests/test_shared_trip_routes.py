@@ -454,7 +454,7 @@ def _join_body(scenario: Scenario, trip: Viaje, **overrides) -> dict:
         "origin": "Calle Retiro 5",
         "destination": "Calle Entrega 9",
         "requestedAt": JOIN_REQUEST_DATE,
-        "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1,
+        "acceptsSharing": True, "estimatedWeight": 10, "estimatedVolume": 1, "packageCount": 1,
         "requestedTripId": str(trip.id),
     }
     body.update(overrides)
