@@ -32,8 +32,8 @@ Objective: providers upload their SII activity-start certificate with their tax 
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1 | Codex (herdr, user request) | complete | `feat(provider): require an activity-start certificate` |
-| T2 | S2, S3 | Codex (herdr, user request) | pending | — |
+| T1 | S1 | Codex (herdr, user request) | complete | `090f9ad` |
+| T2 | S2, S3 | Codex (herdr, user request) | complete; broader Playwright failures noted below | `feat/admin-document-review^{/add dedicated admin document review}` |
 
 ## Log
 - L1 (2026-12-01) User request: see S0, plus "realiza el plan y abre codex pero no le pases el plan todavia".
@@ -41,3 +41,7 @@ Objective: providers upload their SII activity-start certificate with their tax 
 - L3: The user approved S0: every provider kind must upload the certificate; existing publication is preserved. Implementation is local, without workers, dotenv, or live services.
 - L4 (T1): RED — `uv run --offline pytest -q tests/test_provider_tax_evidence.py tests/test_provider_profile_routes.py -k 'activity_certificate or without_certificate'`: 8 failures (upload route absent; submission and publication unguarded). Playwright's company tax submission test failed because the upload input did not exist.
 - L5 (T1): GREEN — focused backend certificate, profile, compliance and migration graph suites: 146 passed. Playwright `page-cuenta-perfil-proveedor.spec.ts`: 38 passed. Additive migration `20261201_0004` follows `20261201_0003`.
+- L6 (T1): The combined legacy case was RED when both requirements were absent and only `boleta_enablement` was listed. GREEN after reporting both missing items; the 146 focused backend tests passed again. Alembic offline upgrade SQL confirmed both columns, RLS and revocations without connecting to PostgreSQL.
+- L7 (T2): RED — the two focused backend tests failed because `tax-data` was not an admin review resource. Both new Playwright tests failed: the dedicated page and document fallback link did not exist.
+- L8 (T2): GREEN — focused admin/insurance backend tests: 66 passed. Full backend suite with `PAYMENT_PROVIDER=simulated` and database URLs unset: 1,560 passed, 202 skipped, 1 expected failure. The initial full run without that override hit the existing payment composition test's Mercado Pago default. `node --test tests/unit/*.mjs`: 285 passed, 1 existing TODO; `npx next build --webpack`, ESLint on changed frontend files, and `graphify update .` passed.
+- L9 (T2): Full Playwright (`AMIRA_TEST_APP_PORT=3881 AMIRA_TEST_AUTH_PORT=54881 npx playwright test --workers=4`): 566 passed, 14 failed. The provider upload, new admin tax list/detail/actions, expiry state, and shared PDF previews passed. A targeted rerun of the 14 failures gave 6 passes and 8 failures. Four of those eight reproduced on baseline `1d71c2a`: the provider contract date assertion, two provider request-detail cases, and the visitor quote sign-in case. The remaining four did not reproduce on baseline: the service retry case, two vehicle form cases, and the chat preview case. Their cause was not established; no unrelated fixes were made.

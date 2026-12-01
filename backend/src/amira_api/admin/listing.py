@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 
@@ -48,7 +48,7 @@ def contains(term: str | None, *columns):
     return or_(*(column.icontains(term, autoescape=True) for column in columns)) if term else True
 
 
-def listed(session: Session, source, params: ListFilters, *, limit: int | None = None):
+def listed(session: Session, source, params: ListFilters, *, limit: int | None = None, pending_first: bool = False):
     rows = source.order_by(None).subquery()
     keys = {item.key for item in rows.c}
     primary = rows.c.id
@@ -58,7 +58,10 @@ def listed(session: Session, source, params: ListFilters, *, limit: int | None =
     if sort_key not in {"id", "created_at", "paid", "open_days", "amount", "departure_at"} or sort_key not in keys:
         raise HTTPException(422, "Orden no válido.")
     column = rows.c[sort_key]
-    statement = select(rows).order_by(column.desc() if descending else column.asc(), primary.asc())
+    statement = select(rows)
+    if pending_first:
+        statement = statement.order_by(case((rows.c.status == "pending", 0), else_=1))
+    statement = statement.order_by(column.desc() if descending else column.asc(), primary.asc())
     if limit is not None:
         return [dict(row) for row in session.execute(statement.limit(limit)).mappings()]
     total = session.scalar(select(func.count()).select_from(rows)) or 0

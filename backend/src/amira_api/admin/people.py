@@ -18,7 +18,7 @@ from amira_api.models import (
 from amira_api.payment_service import APPROVED
 from amira_api.provider_contract import current_contract
 from amira_api.provider_insurance import chile_today, counting_policies
-from amira_api.provider_profile_routes import _missing_items, tax_data_view
+from amira_api.provider_profile_routes import CERTIFICATE_REQUIRED, _missing_items, tax_data_view
 
 MODELS = {"customers": Usuario, "providers": Perfil, "drivers": Conductor, "invitations": DriverInvitation, "vehicles": Vehiculo}
 ENTITY = {"customers": "customer", "providers": "provider", "drivers": "driver", "invitations": "invitation", "vehicles": "vehicle"}
@@ -101,7 +101,7 @@ def providers(filters, *, location_names=True):
                _count(Servicio, (Servicio.profile_id == Perfil.id) & Servicio.status.in_(
                    ("confirmed", "in_progress", "disputed"))).label("open_services"),
                Perfil.description, Perfil.commune_code, tax_status.label("tax_status"),
-               case((Perfil.tax_status == "pending", True), else_=False).label("tax_review_pending")
+               ((Perfil.tax_status == "pending") & Perfil.activity_start_date.is_not(None)).is_(True).label("tax_review_pending")
                ).join(Usuario, Usuario.id == Perfil.owner_user_id).outerjoin(
                    Commune, Commune.code == Perfil.commune_code).where(
         Perfil.kind.in_(("company", "independent_driver")), contains(filters.q, Perfil.name, Perfil.company_tax_id, Usuario.email),
@@ -299,10 +299,12 @@ def moderate(session: Session, admin_id: UUID, entity: str, key: UUID, action: s
             raise HTTPException(409, "El registro ya se encuentra en ese estado.")
         changes = {column: now if enabled else None, reason_col: reason if enabled else None}
     elif entity == "providers" and action in TAX_REVIEW:
-        if target.tax_status != "pending":
+        if target.tax_status != "pending" or target.activity_start_date is None:
             raise HTTPException(409, "Solo se pueden revisar datos tributarios enviados y pendientes.")
         if action == "approve_tax_data" and not target.boleta_enabled_declared:
             raise HTTPException(409, "El transportista debe declarar su habilitación para emitir boleta electrónica.")
+        if action == "approve_tax_data" and not target.activity_certificate_key:
+            raise HTTPException(409, CERTIFICATE_REQUIRED)
         changes = {
             "tax_status": TAX_REVIEW[action],
             "tax_rejection_reason": reason if action == "reject_tax_data" else None,

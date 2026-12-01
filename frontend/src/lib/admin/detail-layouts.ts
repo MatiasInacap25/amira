@@ -81,6 +81,15 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
     group("Vehículo", "plate", "brand", "model", field("year", "Año"), "maximum_weight", provider),
     group("Actividad", "services", "created_at"),
   ] },
+  "/api/admin/review/tax-data": { title: "Datos tributarios", sections: [
+    group("Información tributaria", field("name", "Proveedor"), status("kind", "Tipo de proveedor"),
+      field("tax_id", "RUT", "rut"), field("legal_name", "Razón social o nombre legal"), field("activity_code", "Código de giro"),
+      field("activity_description", "Descripción del giro"), field("tax_address", "Dirección tributaria"),
+      field("activity_start_date", "Fecha de inicio de actividades"),
+      field("boleta_enabled_declared", "Declaración de habilitación de boleta electrónica", "yesno"),
+      date("boleta_enabled_declared_at", "Fecha de declaración de habilitación")),
+    group("Revisión", date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
+  ] },
   "/api/admin/review/documents": { title: "Documento", sections: [
     group("Documento", "driver", "national_id", "provider", "document_type", "created_at", "result"),
     group("Revisión", "reviewer", "reviewed_at", field("review_reason", "Motivo de la revisión")),
