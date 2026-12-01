@@ -24,12 +24,12 @@ class Contract:
 
 
 CURRENT_CONTRACT = Contract(
-    version="2026-11-29",
+    version="2026-12-02",
     title="Contrato de mandato de cobro con Amira",
     notice=CONTRACT_NOTICE,
     body="""1. Mandato de cobro. El transportista, que es quien presta el servicio de flete y emite la boleta al cliente, encarga a Amira cobrar en su nombre y por su cuenta el precio de cada servicio contratado por la plataforma. Amira actúa como mandataria de cobro y no presta el servicio de transporte.
 
-2. Comisión. Amira cobra una comisión de 10 % del precio del servicio, con IVA incluido. Amira factura esa comisión al transportista.
+2. Comisión. Amira cobra una comisión de 15 % del precio del servicio, con IVA incluido. Amira factura esa comisión al transportista.
 
 3. Liberación del pago. Amira libera el pago una vez completado el servicio y vencido el plazo de reclamo del cliente, o cuando el cliente da su conformidad antes. El pago se abona a la cuenta bancaria registrada por el transportista, que debe pertenecer al mismo RUT del perfil.
 

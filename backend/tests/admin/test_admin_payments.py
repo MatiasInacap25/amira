@@ -40,7 +40,7 @@ def test_admin_batch_release_audits_exactly_once_and_refuses_unsafe_environment(
     assert refused.value.status_code == 503
     first = release_admin_payouts(db, UUID(USER_ID), Settings(app_env="test"))
     assert first.released == 1
-    assert db.scalar(select(Desembolso.net_amount)) == 72000
+    assert db.scalar(select(Desembolso.net_amount)) == 68000
     assert db.scalar(select(AdminAuditLog.action)) == "payout.release"
     second = release_admin_payouts(db, UUID(USER_ID), Settings(app_env="test"))
     assert second.released == 0
@@ -61,5 +61,5 @@ def test_paid_breakdown_and_receipt_use_actual_payout_and_escape_names(db, fleet
     receipt = payout_receipt(db, db.scalar(select(Desembolso.id)), settings)
     assert "&lt;Transportista&gt;" in receipt
     assert "<Transportista>" not in receipt
-    assert "72000" in receipt
-    assert "1277" in receipt
+    assert "68000" in receipt
+    assert "1916" in receipt

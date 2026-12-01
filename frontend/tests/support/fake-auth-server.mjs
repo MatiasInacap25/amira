@@ -93,7 +93,7 @@ const server = createServer((request, response) => {
       { provider: "Transportista de prueba", services: 1, gross: 80000, commission: 8000, commission_iva: 1277, net_paid: 0 },
     ]);
     if (url.pathname === "/api/admin/configuration") return send(response, 200, {
-      app_env: "test", commission_percent: 10, claim_window_hours: 24, payment_adapter: "simulated", payout_adapter: "simulated",
+      app_env: "test", commission_percent: 15, claim_window_hours: 24, payment_adapter: "simulated", payout_adapter: "simulated",
       admins: [{ user_id: user.id, email: user.email }],
     });
     if (url.pathname.startsWith("/api/admin/review/insurance-policies")) {
@@ -152,7 +152,7 @@ const server = createServer((request, response) => {
         tax_commune_code: "13101", commune_name: "Santiago", region_name: "Región Metropolitana", activity_start_date: "2021-06-01", declares_active_activities: true,
         boleta_enabled_declared: true, boleta_enabled_declared_at: "2026-11-30T12:00:00Z",
         has_evidence: true, evidence_url: "https://storage.example.test/boleta.pdf?token=test",
-      }, contract_acceptance: { version: "2026-11-29", accepted_at: "2026-11-29T15:30:00Z", ip: "203.0.113.9", current: true },
+      }, contract_acceptance: { version: "2026-12-02", accepted_at: "2026-11-29T15:30:00Z", ip: "203.0.113.9", current: true },
       counting_policy: { id: "pol-9", insurer: "Seguros Andes", policy_number: "POL-9", coverage_type: "carga", insured_amount: 50000000,
         valid_from: "2026-11-01", valid_to: "2027-11-01" } });
       const status = url.searchParams.get("tax_status");

@@ -80,7 +80,7 @@ def test_operational_rows_include_links_and_reuse_tax_rules(db, fleet):
     quotation = listed(db, quotations(db, query), query)["items"][0]
     assert quotation["request_id"] == service.form_id
     amounts = breakdown(quotation, Settings())
-    assert (amounts["net"], amounts["iva"], amounts["commission"]) == (67227, 12773, 8000)
+    assert (amounts["net"], amounts["iva"], amounts["commission"]) == (67227, 12773, 12000)
     records = listed(db, requests(db, ListFilters()), ListFilters())["items"]
     assert any(row["id"] == service.form_id for row in records)
     records = listed(db, services(db, ListFilters()), ListFilters())["items"]

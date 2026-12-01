@@ -1,7 +1,7 @@
 // Terms and Conditions content, transcribed verbatim (Spanish) from docs/legal/terminos-y-condiciones.md.
 // Inline **bold** markers are kept in the strings and rendered through splitStrong.
 // The version is a contract shared with the backend (backend/src/amira_api/terms.py).
-export const TERMS_VERSION = "2026-12-01";
+export const TERMS_VERSION = "2026-12-02";
 
 export const TERMS_TITLE = "Términos y Condiciones de Uso de Amira";
 
@@ -158,12 +158,12 @@ export const TERMS_SECTIONS: TermsSection[] = [
           "El precio de la Cotización **incluye IVA**. Ese es el monto que paga el Cliente.",
           "El pago es **anticipado**: el Servicio queda confirmado cuando el pago se aprueba.",
           "Amira recibe el pago como mandataria del Transportista y lo mantiene retenido según la sección 10.",
-          "Amira cobra al Transportista una **comisión del 10 % del monto pagado**, con IVA incluido, que se descuenta antes de transferirle.",
+          "Amira cobra al Transportista una **comisión del 15 % del monto pagado**, con IVA incluido, que se descuenta antes de transferirle.",
         ],
       },
       {
         type: "note",
-        text: "Ejemplo: Cotización de $80.000. El Cliente paga $80.000. La comisión de Amira es $8.000 ($6.723 + $1.277 de IVA). El Transportista recibe $72.000.",
+        text: "Ejemplo: Cotización de $80.000. El Cliente paga $80.000. La comisión de Amira es $12.000 ($10.084 + $1.916 de IVA). El Transportista recibe $68.000.",
       },
     ],
   },

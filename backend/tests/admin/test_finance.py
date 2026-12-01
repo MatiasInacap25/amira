@@ -20,10 +20,10 @@ def test_summary_applies_mandate_and_checks_payout_eligibility(db, fleet):
     add_approved_payment(db, fleet.service_a, Decimal("80000"))
     result = finance_summary(db, reporting_period(None, None, now), now, Settings())
     assert result["collected"] == 80000
-    assert result["commission_gross"] == 8000
-    assert result["commission_net"] == 6723
-    assert result["commission_iva"] == result["platform_iva"] == 1277
-    assert result["payout_due"] == 72000
+    assert result["commission_gross"] == 12000
+    assert result["commission_net"] == 10084
+    assert result["commission_iva"] == result["platform_iva"] == 1916
+    assert result["payout_due"] == 68000
     assert result["payout_due_count"] == 1
 
 
@@ -35,7 +35,7 @@ def test_settings_reports_configured_members_without_credentials(db):
     result = configuration(db, settings)
     assert result["payment_adapter"] == "simulated"
     assert result["payout_adapter"] == "simulated"
-    assert result["commission_percent"] == 10
+    assert result["commission_percent"] == 15
     assert result["admins"] == [{"user_id": UUID(USER_ID), "email": None}]
     assert "not-for-admin-output" not in repr(result)
     assert result["claim_window_hours"] == 24

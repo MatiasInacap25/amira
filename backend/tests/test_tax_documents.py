@@ -167,7 +167,7 @@ def test_releasing_a_payout_issues_the_commission_invoice_to_the_carrier(pay, sc
     assert invoice.payout_id == desembolso.id
     assert (invoice.issuer_name, invoice.issuer_tax_id) == ("[DEMO] Amira SpA", "76.000.000-0")
     assert (invoice.recipient_name, invoice.recipient_tax_id) == (expected_name, "76111222-3")
-    assert (invoice.net, invoice.iva, invoice.total) == (12605, 2395, 15000)
+    assert (invoice.net, invoice.iva, invoice.total) == (18908, 3592, 22500)
     assert invoice.currency == "CLP"
 
 
@@ -195,7 +195,7 @@ def test_commission_invoice_amounts_for_eighty_thousand_match_the_business_examp
     _release_payout(db, service)
 
     [invoice] = _documents(db, "factura_comision")
-    assert (invoice.total, invoice.net, invoice.iva) == (8000, 6723, 1277)
+    assert (invoice.total, invoice.net, invoice.iva) == (12000, 10084, 1916)
 
 
 def test_running_the_payout_release_twice_issues_one_commission_invoice(pay, scenario, db: Session):
@@ -243,7 +243,7 @@ def test_provider_owner_reads_the_boleta_and_the_commission_invoice(pay, scenari
     invoice = items[1]
     assert set(invoice) == BOLETA_KEYS
     assert (invoice["issuerName"], invoice["recipientName"]) == ("[DEMO] Amira SpA", "Transportes Norte")
-    assert (invoice["net"], invoice["iva"], invoice["total"]) == (12605, 2395, 15000)
+    assert (invoice["net"], invoice["iva"], invoice["total"]) == (18908, 3592, 22500)
 
 
 def test_unrelated_customer_gets_not_found_for_the_documents(pay, scenario, db: Session):
