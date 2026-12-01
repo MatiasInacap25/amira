@@ -35,6 +35,8 @@ def harness(db, scenario, monkeypatch):
         get_settings: lambda: Settings(_env_file=None, **settings),
     })
     company = scenario["company"]
+    company.activity_certificate_key = None
+    scenario["solo"].activity_certificate_key = None
     company.boleta_enabled_declared = True
     company.boleta_enabled_declared_at = utc_now()
     company.tax_status = "verified"
@@ -175,3 +177,71 @@ def test_replacement_does_not_delete_referenced_blob_when_commit_acknowledgement
     assert profile.tax_evidence_key != previous_key
     assert set(storage.uploads) == {previous_key, profile.tax_evidence_key}
     assert storage.deleted == []
+
+
+CERTIFICATE = f"{TAX_PATH}/activity-certificate"
+
+
+def upload_certificate(api, content=PDF, caller=OWNER_AUTH):
+    return api.request("POST", CERTIFICATE, as_auth_id=caller, files={
+        "file": ("untrusted.html", content, "text/html"),
+    })
+
+
+@pytest.mark.parametrize(("content", "mime", "extension"), [
+    (PDF, "application/pdf", "pdf"),
+    (b"\xff\xd8\xfftest", "image/jpeg", "jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
+    (b"RIFF\x10\x00\x00\x00WEBP", "image/webp", "webp"),
+])
+def test_activity_certificate_upload_before_first_submission_keeps_tax_data_unsubmitted(harness, db, content, mime, extension):
+    api, storage, profile, _ = harness
+    profile.boleta_enabled_declared = False
+    profile.boleta_enabled_declared_at = None
+    profile.tax_status = profile.tax_reviewed_at = None
+    assert profile.activity_start_date is None
+    db.commit()
+    response = upload_certificate(api, content)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] is None
+    assert not body["declares_active_activities"] and not body["boleta_enabled_declared"]
+    assert body["has_activity_certificate"] and body["activity_certificate_uploaded_at"].endswith("Z")
+    assert api.request("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == body
+    db.refresh(profile)
+    assert profile.tax_status is None and profile.activity_start_date is None
+    key = profile.activity_certificate_key
+    prefix, filename = key.rsplit("/", 1)
+    assert prefix == f"activity-certificates/{profile.id}"
+    stem, actual_extension = filename.split(".")
+    assert UUID(stem).version == 4 and actual_extension == extension
+    assert storage.uploads == {key: (content, mime)}
+    assert key not in response.text
+
+
+def test_activity_certificate_validation_ownership_and_replacement(harness, db):
+    api, storage, profile, settings = harness
+    assert upload_certificate(api, caller=COMPANY_DRIVER_AUTH).status_code == 403
+    assert api.request("GET", f"{CERTIFICATE}/url", as_auth_id=COMPANY_DRIVER_AUTH).status_code == 403
+    assert upload_certificate(api, b"<html>").status_code == 415
+    settings["activity_certificate_max_bytes"] = 8
+    assert upload_certificate(api).status_code == 413
+    assert not storage.uploads and not storage.signed
+    settings.pop("activity_certificate_max_bytes")
+    assert upload_certificate(api).status_code == 201
+    first = profile.activity_certificate_key
+    profile.tax_status = "rejected"
+    profile.tax_rejection_reason = "Revisa el archivo."
+    profile.tax_reviewed_at = utc_now()
+    profile.public_activated_at = utc_now()
+    db.commit()
+    result = upload_certificate(api, b"\x89PNG\r\n\x1a\n")
+    assert result.status_code == 201
+    assert (result.json()["status"], result.json()["reviewed_at"], result.json()["rejection_reason"]) == ("pending", None, None)
+    second = profile.activity_certificate_key
+    assert second != first and storage.deleted == [first]
+    assert profile.public_activated_at is not None
+    assert api.request("GET", f"{CERTIFICATE}/url", as_auth_id=INDEPENDENT_AUTH).status_code == 404
+    signed = api.request("GET", f"{CERTIFICATE}/url", as_auth_id=OWNER_AUTH)
+    assert signed.headers["cache-control"] == "no-store"
+    assert signed.json() == {"url": f"{SIGNED_BASE}/{second}?token=signed", "expires_in": 300}

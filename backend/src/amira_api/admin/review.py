@@ -1,4 +1,4 @@
-"""Admin projections and audited decisions for document, bank, and rating review."""
+"""Admin projections and audited decisions for review resources."""
 
 from collections.abc import Callable
 from uuid import UUID
@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session, aliased
 from amira_api.admin.audit import append_audit
 from amira_api.admin.claim_service import require_reason
 from amira_api.admin.listing import ListFilters, contains
-from amira_api.admin.people import _date_filter
+from amira_api.admin.people import _date_filter, moderate
 from amira_api.clock import utc_now
 from amira_api.driver_verification_review import ReviewRefused, approve_certificate, reject_certificate
 from amira_api.evidence_storage import EvidenceStorage, EvidenceStorageError
 from amira_api.models import Conductor, Cotizacion, CuentaDesembolso, Desembolso, Pago, Perfil, PolizaSeguro, Reclamo, Servicio, Usuario, Valoracion, VerificacionIdentidad
+from amira_api.provider_profile_routes import tax_data_view
 from amira_api.settings import Settings
 
 MISMATCH = "El RUT del titular no coincide con el del proveedor"
@@ -90,6 +91,20 @@ def insurance_policies(session: Session, filters: ListFilters):
     return _status_and_date(query, row.status, row.created_at, filters)
 
 
+def tax_data(_session: Session, filters: ListFilters):
+    rut = case((Perfil.kind == "company", Perfil.company_tax_id), else_=Usuario.national_id)
+    query = (
+        select(Perfil.id, Perfil.name, Perfil.kind, rut.label("tax_id"), Perfil.tax_status.label("status"),
+               Perfil.registered_at.label("created_at"))
+        .join(Usuario, Usuario.id == Perfil.owner_user_id)
+        .where(Perfil.kind.in_(("company", "independent_driver")), Perfil.activity_start_date.is_not(None),
+               Perfil.tax_status.is_not(None), contains(filters.q, Perfil.name, rut, Perfil.legal_name))
+    )
+    if filters.provider:
+        query = query.where(Perfil.id == filters.provider)
+    return _status_and_date(query, Perfil.tax_status, Perfil.registered_at, filters)
+
+
 def claims(session: Session, filters: ListFilters):
     now = utc_now()
     last = func.coalesce(Reclamo.resolved_at, now)
@@ -130,7 +145,7 @@ def ratings(session: Session, filters: ListFilters):
 
 
 QUERIES = {"documents": documents, "bank-accounts": bank_accounts, "insurance-policies": insurance_policies,
-           "claims": claims, "ratings": ratings}
+           "tax-data": tax_data, "claims": claims, "ratings": ratings}
 
 
 def _signed_url(resolve: Callable[[], EvidenceStorage], key: str | None, ttl: int):
@@ -142,9 +157,17 @@ def _signed_url(resolve: Callable[[], EvidenceStorage], key: str | None, ttl: in
         return None
 
 
+def _tax_attachment(resolve: Callable[[], EvidenceStorage], key: str | None, ttl: int):
+    url = _signed_url(resolve, key, ttl)
+    if not url or not key:
+        return None
+    return {"url": url, "kind": "pdf" if key.endswith(".pdf") else "image", "expires_in": ttl}
+
+
 def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
                   certificate_storage: Callable[[], EvidenceStorage], service_storage: Callable[[], EvidenceStorage],
-                  policy_storage: Callable[[], EvidenceStorage] | None = None):
+                  policy_storage: Callable[[], EvidenceStorage] | None = None,
+                  tax_storage: Callable[[], EvidenceStorage] | None = None):
     rows = QUERIES[kind](session, ListFilters()).subquery()
     row = session.execute(select(rows).where(rows.c.id == key)).mappings().one_or_none()
     if row is None:
@@ -152,11 +175,21 @@ def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
     result = dict(row)
     if kind == "documents":
         doc = session.get(VerificacionIdentidad, key)
+        ttl = settings.driver_certificate_url_ttl_seconds
         result.update(annotations=doc.annotations, review_reason=doc.rejection_reason,
-                      pdf_url=_signed_url(certificate_storage, doc.pdf_storage_key, settings.driver_certificate_url_ttl_seconds))
+                      pdf_url=_signed_url(certificate_storage, doc.pdf_storage_key, ttl), pdf_url_expires_in=ttl)
     if kind == "insurance-policies" and policy_storage is not None:
         policy = session.get(PolizaSeguro, key)
-        result["pdf_url"] = _signed_url(policy_storage, policy.pdf_storage_key, settings.insurance_policy_url_ttl_seconds)
+        ttl = settings.insurance_policy_url_ttl_seconds
+        result.update(pdf_url=_signed_url(policy_storage, policy.pdf_storage_key, ttl), pdf_url_expires_in=ttl)
+    if kind == "tax-data":
+        profile = session.get(Perfil, key)
+        result.update(tax_data_view(profile).model_dump(mode="json"))
+        ttl = settings.tax_evidence_url_ttl_seconds
+        result.update(
+            activity_certificate=_tax_attachment(tax_storage, profile.activity_certificate_key, ttl) if tax_storage else None,
+            boleta_evidence=_tax_attachment(tax_storage, profile.tax_evidence_key, ttl) if tax_storage else None,
+        )
     if kind == "claims":
         claim = session.get(Reclamo, key)
         service = session.get(Servicio, claim.service_id)
@@ -173,6 +206,9 @@ def review_detail(session: Session, kind: str, key: UUID, settings: Settings,
 
 
 def review_action(session: Session, kind: str, key: UUID, admin_id: UUID, action: str, reason: str | None):
+    if kind == "tax-data" and action in {"approve", "reject"}:
+        moderate(session, admin_id, "providers", key, f"{action}_tax_data", reason)
+        return
     if kind == "insurance-policies" and action == "reject":
         reason = (reason or "").strip()
         if not 1 <= len(reason) <= 500:

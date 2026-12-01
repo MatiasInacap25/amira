@@ -16,6 +16,7 @@ export const adminNavigation = [
     { slug: "documentos", label: "Documentos de conductores", icon: FileCheck },
     { slug: "cuentas-bancarias", label: "Cuentas bancarias", icon: Landmark },
     { slug: "polizas", label: "Pólizas de seguro", icon: ShieldCheck },
+    { slug: "datos-tributarios", label: "Datos tributarios", icon: FileText },
     { slug: "reclamos", label: "Reclamos", icon: ShieldAlert },
     { slug: "valoraciones", label: "Valoraciones", icon: Star },
   ] },

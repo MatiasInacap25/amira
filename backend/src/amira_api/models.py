@@ -188,6 +188,10 @@ class Perfil(Base):
     boleta_enabled_declared_at: Mapped[datetime | None] = mapped_column(
         "Fecha_Declaracion_Habilitacion_Boleta", DateTime(timezone=True),
     )
+    activity_certificate_key: Mapped[str | None] = mapped_column("Clave_Certificado_Inicio_Actividades", String(512))
+    activity_certificate_uploaded_at: Mapped[datetime | None] = mapped_column(
+        "Fecha_Carga_Certificado_Inicio_Actividades", DateTime(timezone=True),
+    )
     tax_evidence_key: Mapped[str | None] = mapped_column("Clave_Comprobante_Boleta", String(512))
     tax_evidence_uploaded_at: Mapped[datetime | None] = mapped_column(
         "Fecha_Carga_Comprobante_Boleta", DateTime(timezone=True),
