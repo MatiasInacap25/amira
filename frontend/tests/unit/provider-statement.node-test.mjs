@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  currentMonth, monthRange, statementAmountLabel, statementCsvFilename, statementQuery, statementStateLabel,
+  currentMonth, monthRange, statementAmountLabel, statementCsvFilename, statementMonthOptions, statementQuery, statementStateLabel,
 } from "../../src/lib/provider-statement.ts";
 
 test("labels every statement state in Spanish", () => {
@@ -34,4 +34,13 @@ test("csv filename and current month are stable", () => {
 test("marks estimated amounts and leaves stored amounts alone", () => {
   assert.equal(statementAmountLabel("$9.000", true), "$9.000 (estimado)");
   assert.equal(statementAmountLabel("$9.000", false), "$9.000");
+});
+
+test("month options are newest first with Spanish labels, whatever the browser locale", () => {
+  assert.deepEqual(statementMonthOptions(new Date(2026, 11, 15), 3), [
+    { value: "2026-12", label: "diciembre de 2026" },
+    { value: "2026-11", label: "noviembre de 2026" },
+    { value: "2026-10", label: "octubre de 2026" },
+  ]);
+  assert.deepEqual(statementMonthOptions(new Date(2027, 0, 1), 2).map((option) => option.value), ["2027-01", "2026-12"]);
 });

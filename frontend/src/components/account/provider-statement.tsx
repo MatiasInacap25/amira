@@ -12,6 +12,7 @@ import {
   STATEMENT_PAGE_SIZE,
   statementAmountLabel,
   statementCsvFilename,
+  statementMonthOptions,
   statementStateLabel,
   type StatementRow,
 } from "@/lib/provider-statement";
@@ -98,7 +99,10 @@ export function ProviderStatement({ token }: { token: string }) {
       <div className="statement-toolbar">
         <label>
           Mes
-          <input onChange={(event) => { setMonth(event.target.value); setOffset(0); }} type="month" value={month} />
+          <select onChange={(event) => { setMonth(event.target.value); setOffset(0); }} value={month}>
+            {month === "" && <option value="">Todo el historial</option>}
+            {statementMonthOptions().map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
         </label>
         <button className="button button-secondary" disabled={month === ""} onClick={() => { setMonth(""); setOffset(0); }} type="button">
           Ver todo el historial

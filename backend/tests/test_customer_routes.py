@@ -281,7 +281,7 @@ def test_customer_service_detail_includes_rating_after_rating_and_null_before():
     }
 
 
-def test_provider_service_detail_never_carries_a_rating():
+def test_provider_service_detail_carries_the_customer_rating():
     from amira_api.service_views import shape_detail
 
     row = detail_row(rating_value=4, rating_comment=None, rating_created_at=RATED_AT)
@@ -289,9 +289,12 @@ def test_provider_service_detail_never_carries_a_rating():
     provider_view = shape_detail(row, "provider", can_manage=True, viewer_assigned=False, assignments=[])
     customer_view = shape_detail(row, "customer", can_manage=False, viewer_assigned=False, assignments=[])
 
-    assert provider_view.rating is None
+    assert provider_view.rating is not None
+    assert provider_view.rating.rating == 4
+    assert provider_view.rating.comment is None
     assert customer_view.rating is not None
     assert customer_view.rating.rating == 4
+    assert shape_detail(detail_row(), "provider", can_manage=True, viewer_assigned=False, assignments=[]).rating is None
 
 
 def test_customer_services_total_and_items_are_counted_over_the_same_joined_relation():

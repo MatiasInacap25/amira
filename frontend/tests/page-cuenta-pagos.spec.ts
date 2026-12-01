@@ -111,7 +111,7 @@ test("filters by month and downloads the CSV for the same period", async ({ page
   await page.goto("/cuenta/pagos");
   await expect(page.getByRole("table")).toBeVisible();
 
-  await page.getByLabel("Mes").fill("2026-10");
+  await page.getByLabel("Mes").selectOption({ label: "octubre de 2026" });
   await expect(() => expect(requests.at(-1)).toContain("from=2026-10-01&to=2026-10-31")).toPass();
 
   const downloadPromise = page.waitForEvent("download");

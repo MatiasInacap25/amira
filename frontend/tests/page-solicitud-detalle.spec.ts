@@ -198,15 +198,24 @@ test("request without a commune falls back to the free-text address and says no 
       description: null,
       cargoMeasurements: null,
       estimatedWeight: null,
-      estimatedVolume: "3.5",
+      estimatedVolume: "3.500",
     }),
   }));
   await signInAsSmsVerifiedProvider(page);
 
   await expect(fact(page, "Origen")).toHaveText("Calle Uno 123");
   await expect(fact(page, "Modalidad")).toHaveText("El cliente no acepta compartir");
-  await expect(fact(page, "Volumen estimado")).toHaveText("3.5 m³");
+  await expect(fact(page, "Volumen estimado")).toHaveText("3,5 m³");
   await expect(cargoTerms(page).filter({ hasText: "Peso estimado" })).toHaveCount(0);
+});
+
+test("a whole-number volume is not shown as thousands", async ({ page }) => {
+  await mockProviderRequest(page, async (route) => route.fulfill({
+    json: providerRequest({ description: null, cargoMeasurements: null, estimatedWeight: null, estimatedVolume: "3.000" }),
+  }));
+  await signInAsSmsVerifiedProvider(page);
+
+  await expect(fact(page, "Volumen estimado")).toHaveText("3 m³");
 });
 
 test("request with no cargo details shows the empty-cargo message", async ({ page }) => {

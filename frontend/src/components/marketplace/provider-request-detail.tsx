@@ -17,7 +17,7 @@ import {
 } from "@/lib/marketplace-api";
 import { currentAccessToken, isSignInRequired, requestErrorMessage } from "@/lib/provider-request-access";
 import { PROVIDER_NAV_ROOT_KEY } from "@/lib/provider-nav-cache";
-import { customerDisplayName, formatRouteEndpoint, type ProviderRequestStatus } from "@/lib/provider-requests";
+import { customerDisplayName, formatCargoQuantity, formatRouteEndpoint, type ProviderRequestStatus } from "@/lib/provider-requests";
 
 const STATUS_LABEL: Record<ProviderRequestStatus, string> = {
   pending: "Pendiente",
@@ -177,7 +177,7 @@ export function ProviderRequestDetail({ requestId }: { requestId: string }) {
                         {item.towedVehicleModel && <div><dt>Modelo del vehículo</dt><dd>{item.towedVehicleModel}</dd></div>}
                         {item.towedVehiclePlate && <div><dt>Patente del vehículo</dt><dd>{item.towedVehiclePlate}</dd></div>}
                         {item.estimatedWeight && <div><dt>Peso estimado</dt><dd>{item.estimatedWeight} kg</dd></div>}
-                        {item.estimatedVolume && <div><dt>Volumen estimado</dt><dd>{item.estimatedVolume} m³</dd></div>}
+                        {item.estimatedVolume && <div><dt>Volumen estimado</dt><dd>{formatCargoQuantity(item.estimatedVolume)} m³</dd></div>}
                       </dl>
                     ) : (
                       <p className="provider-request-muted">El cliente no especificó detalles de la carga.</p>

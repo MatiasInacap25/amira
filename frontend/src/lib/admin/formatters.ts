@@ -10,6 +10,8 @@ export function adminMoney(amount: number | null | undefined) {
 
 export function adminDate(value: string | null | undefined) {
   if (!value) return "Sin dato";
+  // Date-only values (YYYY-MM-DD) are calendar days: parsing them as instants would shift them in Chile time.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("-");
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Sin dato";
   const parts = Object.fromEntries(time.formatToParts(date).map(({ type, value }) => [type, value]));

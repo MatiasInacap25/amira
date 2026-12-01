@@ -141,14 +141,14 @@ def test_customer_list_joins_the_rating_once_per_service_without_duplicating_row
     assert ratings == {str(rated.id): RATING_PAYLOAD, str(other.id): None}
 
 
-def test_provider_detail_of_the_rated_service_never_carries_the_rating(api, db, world):
+def test_provider_detail_of_the_rated_service_carries_the_rating(api, db, world):
     rated = add_service(db, world)
     rate(db, world, rated)
 
     response = api(f"/api/provider/services/{rated.id}", as_auth_id=PROVIDER_AUTH)
 
     assert response.status_code == 200
-    assert response.json()["rating"] is None
+    assert as_rating_payload(response.json()["rating"]) == RATING_PAYLOAD
 
 
 # --- R3-003: list origin/destination are coalesce(form, quotation), the same rule as the detail ---------------------
