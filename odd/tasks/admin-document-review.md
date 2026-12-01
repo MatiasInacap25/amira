@@ -1,0 +1,40 @@
+# Activity-start certificate and admin document review pages
+
+Objective: providers upload their SII activity-start certificate with their tax data, and the admin panel gets one review page per document type that needs approval, where the admin sees the file inline next to its data and approves or rejects it. Branch `feat/admin-document-review` (worktree `amira-worktrees/admin-document-review`, from `origin/develop` b08ce11). Delivery: one PR to develop, then main; demo DB needs `alembic upgrade head`. Runners: `uv run pytest` (backend), Playwright + `node --test tests/unit/*.mjs` (frontend).
+
+## Specs
+
+### S0. User request (verbatim)
+- "ultimos cambios para la demo
+  1. el proveedor ademas de la razon social y el rut de empresa debe subir un certificado de inicio de actividades
+  2. en el panel de admin debe haber una pagina para cada documento que deba aprobarse donde el admin pueda ver el archivo para aprobarlo o rechazarlo, en caso del inicio de actividades debe salir tambien la razon social y el inicio de actividades(hacer los mismo con otros archivos si corresponde)"
+- Current state (develop b08ce11): tax data (`Perfil`: `Rut_Empresa`, `Razon_Social`, giro, `Direccion_Tributaria`, `Fecha_Inicio_Actividades`, boleta declaration, optional boleta evidence `Clave_Comprobante_Boleta`, `Estado_Tributario`) is reviewed only inside the admin provider detail (`admin/people.py`, `people_routes.py`). Dedicated admin review pages already exist for driver documents (`documentos`), bank accounts (`cuentas-bancarias`) and insurance policies (`polizas`) via `admin/review.py` / `review_routes.py` (`/{resource}`, `/{resource}/{id}`, `/{resource}/{id}/{action}`), but files open only as links.
+- Coordinator assumptions (to confirm with the user): the certificate is required for every provider kind (company and independent driver), because both issue boletas; already-published profiles are not unpublished (same rule as the boleta declaration).
+
+### S1. Activity-start certificate (provider)
+- In "Datos tributarios" (`/cuenta/perfil`), a required upload "Certificado de inicio de actividades" (PDF, JPEG, PNG or WebP, magic-byte check, size cap via setting, default 5 MB) with help "Descárgalo desde el sitio del SII (Situación tributaria de terceros o Carpeta tributaria)." Show the current file with "Ver certificado" and allow replacing it.
+- Stored privately in the existing `TAX_EVIDENCE_BUCKET` under `activity-certificates/{profileId}/{uuid}.{ext}`, reusing the private evidence storage adapter and its test fake (same pattern as the boleta evidence). Uploading or replacing returns the tax data to `pending`; replacing deletes the old object best-effort after commit.
+- Store key and upload timestamp on `Perfil` (additive migration after the single current head; RLS/revoke pattern; update migration graph tests).
+- Saving tax data for review requires the certificate (422 "Debes subir el certificado de inicio de actividades."). Publishing requires verified tax data that includes the certificate: profiles without it show the tax missing item and cannot publish; already-published profiles are not unpublished.
+
+### S2. Admin review page per document type
+- New admin section "Datos tributarios" (slug `datos-tributarios`, under the existing review group next to "Documentos de conductores", "Cuentas bancarias", "Pólizas de seguro"): list of providers with tax data, filterable by status (pendiente / aprobado / rechazado), pending first.
+- Its detail shows: provider name, kind, RUT (company RUT or owner RUT), razón social, giro (code and description), dirección tributaria, fecha de inicio de actividades, boleta declaration and its date, and the files: "Certificado de inicio de actividades" (required) and "Comprobante de boleta electrónica" (optional, "Sin comprobante" otherwise). Actions "Aprobar" and "Rechazar" (rejection requires a reason), reusing the existing tax review logic and audit; approving is not possible while the certificate is missing.
+- Same file viewing on the existing document pages: "Documentos de conductores" (certificate PDF) and "Pólizas de seguro" (policy PDF, insurer, policy number, validity dates) show the file inline in the detail, not only as a link. "Cuentas bancarias" has no file; keep it as is.
+- Inline viewer: one shared component that renders PDFs in an embedded viewer and images as an image, from the short-lived signed URL, with an "Abrir en otra pestaña" fallback link and a clear message if the URL expired ("El enlace expiró. Vuelve a cargar la página."). Signed URLs are only issued to admins; responses not cacheable.
+- The provider detail keeps linking to the new tax data page instead of duplicating the approve/reject actions there (or keeps both if removing breaks existing tests; no duplicated logic).
+
+### S3. Tests and docs
+- Backend: certificate upload valid types / 415 / 413 / owner-only (driver 403); upload returns to pending; saving for review without certificate 422; approving without certificate rejected; admin list/detail of tax data includes all S2 fields and signed URLs only for admins (non-admin 403); existing tax data, boleta evidence and publish tests keep passing.
+- Frontend: Playwright for the provider upload, the new admin page (list filter, detail fields, inline viewer for PDF and image, approve, reject with reason), and inline viewer on driver documents and policies; node unit test for any helper.
+- `backend/README.md`: document the certificate, the bucket prefix and the new admin page.
+
+## Tasks
+| ID | Specs | Route | Status | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | S1 | Codex (herdr, user request) | pending | — |
+| T2 | S2, S3 | Codex (herdr, user request) | pending | — |
+
+## Log
+- L1 (2026-12-01) User request: see S0, plus "realiza el plan y abre codex pero no le pases el plan todavia".
+- L2 (2026-12-01) Risk high: migration (item 1), private documents and admin permissions (item 2), publish rule (item 3) → native review before shipping.
