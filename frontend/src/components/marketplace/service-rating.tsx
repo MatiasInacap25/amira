@@ -46,7 +46,7 @@ function StoredRating({ rating }: { rating: CustomerServiceRating }) {
   );
 }
 
-function StarDisplay({ value }: { value: number }) {
+export function StarDisplay({ value }: { value: number }) {
   return (
     <p aria-label={`Valoración: ${value} de 5 estrellas`} className="customer-star-display" role="img">
       {[1, 2, 3, 4, 5].map((star) => (

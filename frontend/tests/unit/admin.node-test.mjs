@@ -9,6 +9,11 @@ test("admin formats CLP, Santiago time and RUT", () => {
   assert.equal(adminRut("123456789"), "12.345.678-9");
 });
 
+test("admin shows date-only values as stored, without timezone shift or time", () => {
+  assert.equal(adminDate("2026-11-01"), "01-11-2026");
+  assert.equal(adminDate("2027-01-31"), "31-01-2027");
+});
+
 test("filters round-trip and changing a filter resets pagination only", () => {
   const allowed = ["q", "action", "sort", "offset"];
   const filters = readFilters(new URLSearchParams("q=garc%C3%ADa&action=rating.hide&offset=20&junk=1"), allowed);

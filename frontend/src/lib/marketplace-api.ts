@@ -230,7 +230,7 @@ export type ServiceDetail = ServiceListItem & {
   merchandiseDocumentUploadedAt?: string | null;
   customerConsentAt: string | null;
   claimOpen: boolean;
-  // Customer's own rating of this service, or null. Always null for the provider viewer.
+  // The customer's rating of this service, or null when not rated. Both parties of the service receive it.
   rating?: CustomerServiceRating | null;
   // Customer-only flags; providers always receive false.
   canClaim: boolean;
