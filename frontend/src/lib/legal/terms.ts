@@ -1,7 +1,7 @@
 // Terms and Conditions content, transcribed verbatim (Spanish) from docs/legal/terminos-y-condiciones.md.
 // Inline **bold** markers are kept in the strings and rendered through splitStrong.
 // The version is a contract shared with the backend (backend/src/amira_api/terms.py).
-export const TERMS_VERSION = "2026-11-30";
+export const TERMS_VERSION = "2026-12-01";
 
 export const TERMS_TITLE = "Términos y Condiciones de Uso de Amira";
 
@@ -123,7 +123,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
           "No enviar cargas prohibidas: armas, drogas, explosivos, animales vivos, dinero, joyas o bienes ilícitos. Tampoco cargas peligrosas que no hayan sido declaradas y aceptadas expresamente por el Transportista.",
           "Embalar la carga de forma adecuada para el traslado.",
           "Estar presente, o designar a otra persona, en el retiro y en la entrega.",
-          "Si la carga es mercadería de un negocio, avisarlo al Transportista por el chat antes del retiro y enviarle por el mismo chat la guía de despacho o la factura que corresponda (por ejemplo, una foto del documento). El Cliente responde por no entregar ese documento cuando la ley lo exija.",
+          "Si la carga es mercadería de un negocio, contratar el servicio de Transporte de mercadería y subir en la app, antes del retiro, la guía de despacho o la factura que corresponda. El Cliente responde por no entregar ese documento cuando la ley lo exija.",
           "Revisar la entrega y, si hay un problema, reclamar dentro del Plazo de reclamo.",
         ],
       },

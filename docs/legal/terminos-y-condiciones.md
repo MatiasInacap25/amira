@@ -59,7 +59,7 @@ Al crear una cuenta o usar la plataforma aceptas estos Términos. Si no estás d
 2. No enviar cargas prohibidas: armas, drogas, explosivos, animales vivos, dinero, joyas o bienes ilícitos. Tampoco cargas peligrosas que no hayan sido declaradas y aceptadas expresamente por el Transportista.
 3. Embalar la carga de forma adecuada para el traslado.
 4. Estar presente, o designar a otra persona, en el retiro y en la entrega.
-5. Si la carga es mercadería de un negocio, avisarlo al Transportista por el chat antes del retiro y enviarle por el mismo chat la guía de despacho o la factura que corresponda (por ejemplo, una foto del documento). El Cliente responde por no entregar ese documento cuando la ley lo exija.
+5. Si la carga es mercadería de un negocio, contratar el servicio de Transporte de mercadería y subir en la app, antes del retiro, la guía de despacho o la factura que corresponda. El Cliente responde por no entregar ese documento cuando la ley lo exija.
 6. Revisar la entrega y, si hay un problema, reclamar dentro del Plazo de reclamo.
 
 ## 7. Obligaciones del Transportista

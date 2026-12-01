@@ -222,6 +222,9 @@ export type ServiceDetail = ServiceListItem & {
   viewerAssigned: boolean;
   assignments: ServiceAssignment[];
   deliveryPhotoAvailable: boolean;
+  // "Transporte de mercadería" needs the customer's guía de despacho or factura before the service can start.
+  merchandiseDocumentRequired?: boolean;
+  merchandiseDocumentUploadedAt?: string | null;
   customerConsentAt: string | null;
   claimOpen: boolean;
   // Customer's own rating of this service, or null. Always null for the provider viewer.

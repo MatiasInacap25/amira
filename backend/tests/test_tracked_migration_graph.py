@@ -36,7 +36,8 @@ def test_tracked_migrations_form_one_resolvable_history_without_untracked_revisi
         config.set_main_option("script_location", temp_dir)
         scripts = ScriptDirectory.from_config(config)
 
-        assert scripts.get_heads() == ["20261130_0005"]
+        assert scripts.get_heads() == ["20261201_0001"]
+        assert scripts.get_revision("20261201_0001").down_revision == "20261130_0005"
         assert scripts.get_revision("20261130_0005").down_revision == "20261130_0004"
         assert scripts.get_revision("20261130_0004").down_revision == "20261130_0003"
         assert scripts.get_revision("20261130_0003").down_revision == "20261130_0002"

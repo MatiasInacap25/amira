@@ -15,6 +15,7 @@ from amira_api.evidence_storage import (
     EvidenceStorage, get_chat_attachment_storage_resolver, get_evidence_storage_resolver, get_request_image_storage_resolver,
 )
 from amira_api.settings import Settings, get_settings
+from amira_api.merchandise_document import MerchandiseDocumentUrl, signed_merchandise_document
 from amira_api.waybill import WaybillView, read_waybill, visible_service
 
 router = APIRouter(prefix="/operations")
@@ -66,6 +67,15 @@ def get_admin_waybill(record_id: UUID, admin: AdminUser, session: Database, resp
     service = visible_service(session, record_id)
     response.headers["Cache-Control"] = "no-store"
     return read_waybill(session, service)
+
+
+@router.get("/services/{record_id}/merchandise-document", response_model=MerchandiseDocumentUrl)
+def get_admin_merchandise_document(
+    record_id: UUID, admin: AdminUser, session: Database, settings: AppSettings, service_storage: ServiceStorage,
+    response: Response,
+) -> MerchandiseDocumentUrl:
+    response.headers["Cache-Control"] = "no-store"
+    return signed_merchandise_document(session, record_id, (), service_storage, settings.merchandise_document_url_ttl_seconds)
 
 
 @router.post("/chats/{record_id}/transcript")

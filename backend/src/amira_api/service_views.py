@@ -39,6 +39,7 @@ from amira_api.provider_service_schemas import (
     ServiceDetail,
     ServiceListItem,
 )
+from amira_api.merchandise_document import MERCHANDISE_SLUG
 from amira_api.settings import get_settings
 from amira_api.tax import amount_breakdown
 
@@ -115,6 +116,7 @@ def service_rows(*conditions) -> Select:
             Servicio.id.label("service_id"),
             Servicio.status.label("status"),
             TipoServicio.name.label("service_type_name"),
+            TipoServicio.slug.label("service_type_slug"),
             Servicio.service_at.label("service_at"),
             Servicio.amount.label("amount"),
             Cotizacion.currency.label("currency"),
@@ -138,6 +140,7 @@ def service_rows(*conditions) -> Select:
             Servicio.completed_at.label("completed_at"),
             Servicio.payout_deadline_at.label("payout_deadline_at"),
             Servicio.delivery_evidence_key.label("delivery_evidence_key"),
+            Servicio.merchandise_document_uploaded_at.label("merchandise_document_uploaded_at"),
             Servicio.customer_consent_at.label("customer_consent_at"),
             payout_released_exists().label("payout_released"),
             # A claim moves the service to disputed and only claims do; resolution is out of scope. Reading the status
@@ -285,6 +288,8 @@ def shape_detail(
         ) if row["cancelled_at"] is not None else None,
         viewer_assigned=viewer_assigned,
         delivery_photo_available=row["delivery_evidence_key"] is not None,
+        merchandise_document_required=row.get("service_type_slug") == MERCHANDISE_SLUG,
+        merchandise_document_uploaded_at=row.get("merchandise_document_uploaded_at"),
         customer_consent_at=row["customer_consent_at"],
         claim_open=bool(row["claim_open"]),
         can_claim=can_claim,

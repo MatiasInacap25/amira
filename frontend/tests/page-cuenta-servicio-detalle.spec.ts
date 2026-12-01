@@ -1607,3 +1607,100 @@ for (const side of ["customer", "provider"] as const) {
     await expect(page.locator("body")).toHaveAttribute("data-print-called", "yes");
   });
 }
+
+const MISSING_DOCUMENT = "Falta la guía de despacho o factura de la mercadería.";
+
+test("customer uploads, views and replaces the guía de despacho of a merchandise service", async ({ page }) => {
+  let uploadedAt: string | null = null;
+  const uploads: Array<{ contentType: string | undefined; body: string }> = [];
+  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail({
+    status: "confirmed", serviceTypeName: "Transporte de mercadería", canClaim: false, canConsent: false, startedAt: null, completedAt: null,
+    payoutDeadlineAt: null, merchandiseDocumentRequired: true, merchandiseDocumentUploadedAt: uploadedAt,
+  }) }));
+  await page.route("**/api/customer/services/service-1/merchandise-document", async (route) => {
+    if (route.request().method() === "POST") {
+      uploads.push({ contentType: await route.request().headerValue("content-type") ?? undefined, body: route.request().postData() ?? "" });
+      uploadedAt = "2026-11-30T15:00:00Z";
+      await route.fulfill({ json: { uploadedAt } });
+      return;
+    }
+    await route.fulfill({ json: { url: "https://storage.example.test/merchandise-documents/guia.pdf", expiresAt: inHours(1) } });
+  });
+  await page.context().route("https://storage.example.test/**", async (route) => route.fulfill({ contentType: "text/plain", body: "documento" }));
+  await signInTo(page, "client");
+  await page.goto("/cuenta/servicios/service-1");
+
+  const panel = page.getByRole("region", { name: "Guía de despacho o factura" });
+  await expect(panel.getByText("La emite el dueño de la mercadería. El conductor debe llevarla durante el traslado.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Ver documento" })).toHaveCount(0);
+
+  await panel.getByLabel("Archivo de la guía de despacho o factura").setInputFiles({ name: "guia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 guia") });
+  await expect(panel.getByRole("button", { name: "Reemplazar documento" })).toBeVisible();
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0].contentType).toContain("multipart/form-data");
+  expect(uploads[0].body).toContain('name="document"; filename="guia.pdf"');
+
+  const popup = page.waitForEvent("popup");
+  await panel.getByRole("button", { name: "Ver documento" }).click();
+  await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/guia.pdf")).resolves.toBeUndefined();
+
+  await panel.getByLabel("Archivo de la guía de despacho o factura").setInputFiles({ name: "malo.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(panel.getByRole("alert")).toHaveText("El documento debe ser un PDF, JPEG, PNG o WebP.");
+  expect(uploads).toHaveLength(1);
+});
+
+test("the guía section is hidden for services that are not merchandise and upload closes once started", async ({ page }) => {
+  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail() }));
+  await signInTo(page, "client");
+  await page.goto("/cuenta/servicios/service-1");
+  await expect(page.getByRole("heading", { level: 1, name: "Mudanzas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Carta de porte" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Guía de despacho o factura" })).toHaveCount(0);
+});
+
+test("customer cannot replace the guía once the service is in progress", async ({ page }) => {
+  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: inProgressDetail("customer", {
+    serviceTypeName: "Transporte de mercadería", merchandiseDocumentRequired: true, merchandiseDocumentUploadedAt: "2026-11-30T15:00:00Z",
+  }) }));
+  await signInTo(page, "client");
+  await page.goto("/cuenta/servicios/service-1");
+  const panel = page.getByRole("region", { name: "Guía de despacho o factura" });
+  await expect(panel.getByRole("button", { name: "Ver documento" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Reemplazar documento" })).toHaveCount(0);
+});
+
+test("provider sees the missing guía and the start action surfaces the backend 409", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: serviceDetail({
+    status: "confirmed", viewerRole: "provider", canManage: true, viewerAssigned: true, completedAt: null, payoutDeadlineAt: null,
+    canClaim: false, canConsent: false, serviceTypeName: "Transporte de mercadería", merchandiseDocumentRequired: true,
+    merchandiseDocumentUploadedAt: null,
+  }) }));
+  await page.route("**/api/provider/services/service-1/assignment-options", async (route) =>
+    route.fulfill({ json: { drivers: [{ driverId: "driver-1", firstName: "Lucía", lastName: "Soto", isOwner: true }], vehicles: [{ vehicleId: "vehicle-1", vehicleLabel: "Furgón 3,5 t", plate: "KLM12" }] } }));
+  await page.route("**/api/provider/services/service-1/start", async (route) => route.fulfill({ status: 409, json: { detail: MISSING_DOCUMENT } }));
+  await signInTo(page, "independent_driver");
+  await page.goto("/cuenta/servicios/service-1");
+
+  const panel = page.getByRole("region", { name: "Guía de despacho o factura" });
+  await expect(panel.getByText("Falta la guía o factura del cliente.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Subir documento" })).toHaveCount(0);
+  await grantDriverLocation(page);
+  await page.getByRole("button", { name: "Iniciar servicio" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: MISSING_DOCUMENT })).toBeVisible();
+});
+
+test("provider opens the customer's guía when it exists", async ({ page }) => {
+  await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: serviceDetail({
+    status: "confirmed", viewerRole: "provider", canManage: false, completedAt: null, payoutDeadlineAt: null, canClaim: false, canConsent: false,
+    serviceTypeName: "Transporte de mercadería", merchandiseDocumentRequired: true, merchandiseDocumentUploadedAt: "2026-11-30T15:00:00Z",
+  }) }));
+  await page.route("**/api/provider/services/service-1/merchandise-document", async (route) =>
+    route.fulfill({ json: { url: "https://storage.example.test/merchandise-documents/factura.pdf", expiresAt: inHours(1) } }));
+  await page.context().route("https://storage.example.test/**", async (route) => route.fulfill({ contentType: "text/plain", body: "documento" }));
+  await signInTo(page, "company_owner");
+  await page.goto("/cuenta/servicios/service-1");
+
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("region", { name: "Guía de despacho o factura" }).getByRole("button", { name: "Ver guía o factura" }).click();
+  await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/factura.pdf")).resolves.toBeUndefined();
+});

@@ -558,6 +558,9 @@ class Servicio(Base):
     customer_consent_at: Mapped[datetime | None] = mapped_column("Fecha_Conformidad_Cliente", DateTime(timezone=True))
     payout_deadline_at: Mapped[datetime | None] = mapped_column("Fecha_Limite_Liberacion", DateTime(timezone=True))
     delivery_evidence_key: Mapped[str | None] = mapped_column("Referencia_Entrega_Privada", String(512))
+    # Customer's tax document for "mercaderia" services (private evidence key and upload time).
+    merchandise_document_key: Mapped[str | None] = mapped_column("Documento_Mercaderia_Privado", String(512))
+    merchandise_document_uploaded_at: Mapped[datetime | None] = mapped_column("Documento_Mercaderia_Subido_En", DateTime(timezone=True))
 
     cancelled_at: Mapped[datetime | None] = mapped_column("Fecha_Cancelacion", DateTime(timezone=True))
     cancellation_simulated: Mapped[bool | None] = mapped_column("Reembolso_Cancelacion_Simulado", Boolean)
