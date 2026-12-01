@@ -12,6 +12,8 @@ export type ProviderTaxData = {
   declares_active_activities: boolean;
   boleta_enabled_declared: boolean;
   boleta_enabled_declared_at: string | null;
+  has_activity_certificate: boolean;
+  activity_certificate_uploaded_at: string | null;
   has_evidence: boolean;
   evidence_uploaded_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
@@ -31,6 +33,7 @@ export type ProviderTaxDataInput = {
 };
 
 const TAX_DATA_PATH = "/api/provider/profile/tax-data";
+const CERTIFICATE_PATH = `${TAX_DATA_PATH}/activity-certificate`;
 const TAX_EVIDENCE_PATH = `${TAX_DATA_PATH}/evidence`;
 type TaxEvidenceUrl = { url: string; expires_in: number };
 class TaxDataRequestError extends Error {}
@@ -66,10 +69,22 @@ export function saveTaxData(token: string, input: ProviderTaxDataInput) {
   });
 }
 
-export function uploadTaxEvidence(token: string, file: File) {
+function uploadTaxAttachment(token: string, path: string, file: File) {
   const body = new FormData();
   body.set("file", file);
-  return taxDataRequest<ProviderTaxData>(token, TAX_EVIDENCE_PATH, { method: "POST", body });
+  return taxDataRequest<ProviderTaxData>(token, path, { method: "POST", body });
+}
+
+export function uploadActivityCertificate(token: string, file: File) {
+  return uploadTaxAttachment(token, CERTIFICATE_PATH, file);
+}
+
+export function requestActivityCertificateUrl(token: string) {
+  return taxDataRequest<TaxEvidenceUrl>(token, `${CERTIFICATE_PATH}/url`, {});
+}
+
+export function uploadTaxEvidence(token: string, file: File) {
+  return uploadTaxAttachment(token, TAX_EVIDENCE_PATH, file);
 }
 
 export function removeTaxEvidence(token: string) {

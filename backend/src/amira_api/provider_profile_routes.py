@@ -48,6 +48,7 @@ router = APIRouter(prefix="/api/provider/profile", tags=["provider-profile"])
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 Database = Annotated[Session, Depends(get_db_session)]
 SANTIAGO = ZoneInfo("America/Santiago")
+CERTIFICATE_REQUIRED = "Debes subir el certificado de inicio de actividades."
 
 
 def _missing_items(
@@ -65,9 +66,9 @@ def _missing_items(
     if profile.kind == "independent_driver" and not is_driver_verified(session, profile.owner_user_id):
         missing.append("driver_verification")
     if require_tax_verification:
-        if profile.tax_status != "verified":
+        if profile.tax_status != "verified" or not profile.activity_certificate_key:
             missing.append("tax_verification")
-        elif not profile.boleta_enabled_declared:
+        if profile.tax_status == "verified" and not profile.boleta_enabled_declared:
             missing.append("boleta_enablement")
     # Contract and insurance gate new publication only; a published profile is never unpublished when they lapse.
     if require_compliance and accepted_acceptance(session, profile.id) is None:
@@ -110,10 +111,14 @@ def tax_data_view(profile: Perfil) -> ProviderTaxDataView:
         tax_address=profile.tax_address,
         tax_commune_code=profile.tax_commune_code,
         activity_start_date=profile.activity_start_date,
-        declares_active_activities=profile.tax_status is not None,
+        declares_active_activities=profile.activity_start_date is not None,
         boleta_enabled_declared=profile.boleta_enabled_declared,
         boleta_enabled_declared_at=(
             as_utc(profile.boleta_enabled_declared_at) if profile.boleta_enabled_declared_at is not None else None
+        ),
+        has_activity_certificate=profile.activity_certificate_key is not None,
+        activity_certificate_uploaded_at=(
+            as_utc(profile.activity_certificate_uploaded_at) if profile.activity_certificate_uploaded_at else None
         ),
         has_evidence=profile.tax_evidence_key is not None,
         evidence_uploaded_at=(
@@ -165,6 +170,8 @@ def update_provider_tax_data(
         detail.append(_tax_error(("activity_start_date",), TAX_FIELD_MESSAGES["activity_start_date"]))
     if session.get(Commune, update.tax_commune_code) is None:
         detail.append(_tax_error(("tax_commune_code",), TAX_FIELD_MESSAGES["tax_commune_code"]))
+    if not profile.activity_certificate_key:
+        detail.append(_tax_error(("activity_certificate",), CERTIFICATE_REQUIRED))
     if detail:
         raise HTTPException(422, detail=detail)
 
@@ -208,33 +215,57 @@ def upload_tax_evidence(
     current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
     file: Annotated[UploadFile, File()],
 ) -> ProviderTaxDataView:
+    return _upload_tax_attachment(current_user, session, resolve_storage, settings, file, certificate=False)
+
+
+@router.post("/tax-data/activity-certificate", response_model=ProviderTaxDataView, status_code=201)
+def upload_activity_certificate(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
+    file: Annotated[UploadFile, File()],
+) -> ProviderTaxDataView:
+    return _upload_tax_attachment(current_user, session, resolve_storage, settings, file, certificate=True)
+
+
+def _upload_tax_attachment(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
+    file: UploadFile, *, certificate: bool,
+) -> ProviderTaxDataView:
     _, profile, _, _ = _owned_provider(session, current_user.id)
     profile_id = profile.id
     storage = resolve_storage()
-    _require_submitted_tax_data(profile)
-    data = read_capped(file, settings.tax_evidence_max_bytes)
+    if not certificate:
+        _require_submitted_tax_data(profile)
+    label = "certificado" if certificate else "comprobante"
+    limit = settings.activity_certificate_max_bytes if certificate else settings.tax_evidence_max_bytes
+    data = read_capped(file, limit)
     if data is None:
-        raise HTTPException(413, "El comprobante supera el tamaño permitido.")
+        raise HTTPException(413, f"El {label} supera el tamaño permitido.")
     file_type = PhotoType("application/pdf", "pdf") if data.startswith(b"%PDF-") else detect_photo_type(data[:12])
     if file_type is None:
-        raise HTTPException(415, "El comprobante debe ser un archivo PDF, JPEG, PNG o WebP.")
+        raise HTTPException(415, f"El {label} debe ser un archivo PDF, JPEG, PNG o WebP.")
 
     # Put the object first without holding the profile row lock during network I/O.
     session.rollback()
-    key = f"tax-evidence/{profile_id}/{uuid4()}.{file_type.extension}"
+    prefix = "activity-certificates" if certificate else "tax-evidence"
+    key = f"{prefix}/{profile_id}/{uuid4()}.{file_type.extension}"
     try:
         storage.upload(key, data, file_type.content_type)
     except EvidenceStorageError as error:
-        raise HTTPException(502, "No pudimos guardar el comprobante. Inténtalo nuevamente.") from error
+        raise HTTPException(502, f"No pudimos guardar el {label}. Inténtalo nuevamente.") from error
 
     try:
         _, profile, _, _ = _owned_provider(session, current_user.id, lock=True)
         if profile.id != profile_id:
             raise HTTPException(409, "El perfil cambió. Vuelve a intentar la carga.")
-        _require_submitted_tax_data(profile)
-        previous_key = profile.tax_evidence_key
-        profile.tax_evidence_key = key
-        profile.tax_evidence_uploaded_at = utc_now()
+        if certificate:
+            previous_key = profile.activity_certificate_key
+            profile.activity_certificate_key = key
+            profile.activity_certificate_uploaded_at = utc_now()
+        else:
+            _require_submitted_tax_data(profile)
+            previous_key = profile.tax_evidence_key
+            profile.tax_evidence_key = key
+            profile.tax_evidence_uploaded_at = utc_now()
         _return_tax_data_to_review(profile)
         updated = tax_data_view(profile)
         session.flush()
@@ -269,6 +300,23 @@ def get_tax_evidence_url(
         url = resolve_storage().create_signed_url(key, ttl)
     except EvidenceStorageError as error:
         raise HTTPException(502, "No pudimos crear el enlace del comprobante. Inténtalo nuevamente.") from error
+    response.headers["Cache-Control"] = "no-store"
+    return TaxEvidenceUrl(url=url, expires_in=ttl)
+
+
+@router.get("/tax-data/activity-certificate/url", response_model=TaxEvidenceUrl)
+def get_activity_certificate_url(
+    current_user: CurrentUser, session: Database, resolve_storage: TaxEvidenceStorage, settings: AppSettings,
+    response: Response,
+) -> TaxEvidenceUrl:
+    _, profile, _, _ = _owned_provider(session, current_user.id)
+    if not profile.activity_certificate_key:
+        raise HTTPException(404, "No se encontró el certificado.")
+    ttl = settings.tax_evidence_url_ttl_seconds
+    try:
+        url = resolve_storage().create_signed_url(profile.activity_certificate_key, ttl)
+    except EvidenceStorageError as error:
+        raise HTTPException(502, "No pudimos crear el enlace del certificado. Inténtalo nuevamente.") from error
     response.headers["Cache-Control"] = "no-store"
     return TaxEvidenceUrl(url=url, expires_in=ttl)
 

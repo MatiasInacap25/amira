@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RegionCommuneSelect } from "@/components/marketplace/region-commune-select";
 import { currentAccessToken } from "@/lib/provider-request-access";
 import {
-  removeTaxEvidence, requestTaxData, requestTaxEvidenceUrl, saveTaxData, taxDataErrorMessage, uploadTaxEvidence,
+  removeTaxEvidence, requestActivityCertificateUrl, requestTaxData, requestTaxEvidenceUrl, saveTaxData,
+  taxDataErrorMessage, uploadActivityCertificate, uploadTaxEvidence,
   type ProviderTaxData, type ProviderTaxDataInput,
 } from "@/lib/provider-tax-data-api";
 import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
@@ -15,6 +16,8 @@ import { PROVIDER_PROFILE_QUERY_KEY } from "./provider-profile-form";
 type OwnerProps = { ownerId: string; isCompany: boolean };
 const taxQueryKey = (ownerId: string) => ["provider-tax-data", ownerId] as const;
 const headingId = "provider-tax-data-heading";
+const certificateHelpId = "provider-tax-certificate-help";
+const attachmentTypes = "application/pdf,image/jpeg,image/png,image/webp";
 const evidenceHelpId = "provider-tax-evidence-help";
 const boletaHelpId = "provider-tax-boleta-help";
 const activityCode = "492300";
@@ -81,6 +84,26 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
   const [location, setLocation] = useState({ regionCode: "", communeCode: data.tax_commune_code ?? "" });
   const [declared, setDeclared] = useState(data.declares_active_activities);
   const [boletaDeclared, setBoletaDeclared] = useState(data.boleta_enabled_declared);
+  const certificateInput = useRef<HTMLInputElement>(null);
+  const [certificateFile, setCertificateFile] = useState<File | null>(null);
+  const [showCertificateRequired, setShowCertificateRequired] = useState(false);
+  const certificateLink = useMutation({
+    mutationFn: async () => requestActivityCertificateUrl(await currentAccessToken(ownerId)),
+    gcTime: 0,
+  });
+  const changeCertificate = useMutation({
+    mutationFn: async (file: File) => uploadActivityCertificate(await currentAccessToken(ownerId), file),
+    gcTime: 0,
+    onSuccess: (saved) => {
+      certificateLink.reset();
+      setCertificateFile(null);
+      setShowCertificateRequired(false);
+      if (certificateInput.current) certificateInput.current.value = "";
+      cacheSavedTaxData(saved);
+    },
+  });
+  const certificateHref = signedTaxEvidenceHref(certificateLink.data?.url);
+  const certificateError = changeCertificate.error ?? certificateLink.error;
   const evidenceInput = useRef<HTMLInputElement>(null);
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const evidenceLink = useMutation({
@@ -105,7 +128,8 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
     gcTime: 0,
   });
 
-  const busy = mutation.isPending || changeEvidence.isPending || evidenceLink.isPending;
+  const busy = mutation.isPending || changeEvidence.isPending || evidenceLink.isPending
+    || changeCertificate.isPending || certificateLink.isPending;
   const canAttach = data.boleta_enabled_declared && Boolean(data.status);
   const evidenceHref = signedTaxEvidenceHref(evidenceLink.data?.url);
   const evidenceError = changeEvidence.error ?? evidenceLink.error;
@@ -118,6 +142,11 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!declared || !boletaDeclared || !location.communeCode || busy) return;
+    if (!data.has_activity_certificate) {
+      setShowCertificateRequired(true);
+      certificateInput.current?.focus();
+      return;
+    }
     const { legal_name, ...fields } = draft;
     mutation.mutate({
       ...fields,
@@ -198,11 +227,42 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
         </div>
         <div className="provider-tax-declaration">
           <label className="marketplace-field">
+            <span>Certificado de inicio de actividades</span>
+            <input
+              ref={certificateInput}
+              type="file"
+              accept={attachmentTypes}
+              aria-describedby={certificateHelpId}
+              aria-required={!data.has_activity_certificate}
+              aria-invalid={showCertificateRequired}
+              onChange={(event) => setCertificateFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
+          <p id={certificateHelpId}>Descárgalo desde el sitio del SII (Situación tributaria de terceros o Carpeta tributaria).</p>
+          <div className="provider-profile-actions">
+            <button className="button button-secondary" type="button" disabled={!certificateFile}
+              onClick={() => certificateFile && changeCertificate.mutate(certificateFile)}>
+              {data.has_activity_certificate ? "Reemplazar certificado" : "Subir certificado"}
+            </button>
+            {data.has_activity_certificate && (
+              <button className="button button-secondary" type="button" onClick={() => certificateLink.mutate()}>
+                Ver certificado
+              </button>
+            )}
+            {certificateHref && <a href={certificateHref} target="_blank" rel="noopener noreferrer">Abrir certificado</a>}
+          </div>
+          {showCertificateRequired && (
+            <p className="marketplace-field-error" role="alert">Debes subir el certificado de inicio de actividades.</p>
+          )}
+          {certificateError && <p className="marketplace-field-error" role="alert">{taxDataErrorMessage(certificateError)}</p>}
+        </div>
+        <div className="provider-tax-declaration">
+          <label className="marketplace-field">
             <span>Comprobante (opcional)</span>
             <input
               ref={evidenceInput}
               type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
+              accept={attachmentTypes}
               aria-describedby={evidenceHelpId}
               disabled={!canAttach}
               onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)}

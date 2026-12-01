@@ -104,6 +104,8 @@ def scenario(db: Session):
                      role_id=profile_roles["company"].id)
     solo = Perfil(id=uuid4(), owner_user_id=independent.id, name="Dana Fletes", kind="independent_driver",
                   role_id=profile_roles["independent_driver"].id)
+    for profile in (company, solo):
+        profile.activity_certificate_key = f"activity-certificates/{profile.id}/fixture.pdf"
     db.add_all([company, solo])
     db.add_all([
         TipoServicio(id=SERVICE_MOVING, name="Mudanza", slug="mudanza"),
@@ -715,7 +717,7 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
     assert company.boleta_enabled_declared is True
     assert declared_at == company.boleta_enabled_declared_at.isoformat() + "Z"
     assert created.json() == _tax_body(
-        boleta_enabled_declared_at=declared_at, has_evidence=False, evidence_uploaded_at=None, tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+        boleta_enabled_declared_at=declared_at, has_activity_certificate=True, activity_certificate_uploaded_at=None, has_evidence=False, evidence_uploaded_at=None, tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json() == created.json()
 
@@ -727,7 +729,7 @@ def test_tax_data_is_saved_pending_and_edits_reset_the_review(call, db, scenario
         edited = call("PUT", TAX_PATH, as_auth_id=OWNER_AUTH, json=_tax_body(tax_address="Otra 456"))
         assert edited.status_code == 200, edited.text
         assert edited.json() == _tax_body(
-            boleta_enabled_declared_at=declared_at, has_evidence=False, evidence_uploaded_at=None, tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
+            boleta_enabled_declared_at=declared_at, has_activity_certificate=True, activity_certificate_uploaded_at=None, has_evidence=False, evidence_uploaded_at=None, tax_address="Otra 456", tax_id="76111222-3", status="pending", rejection_reason=None, reviewed_at=None,
         )
         db.refresh(company)
         assert company.tax_address == "Otra 456"
@@ -759,7 +761,7 @@ def test_independent_tax_data_uses_owner_identity_and_not_company_data(call, sce
     assert response.json()["boleta_enabled_declared_at"] is not None
     assert _without(response.json(), "boleta_enabled_declared_at") == _tax_body(
         legal_name="Dana Test", tax_id="11111111-1", status="pending", rejection_reason=None, reviewed_at=None,
-        has_evidence=False, evidence_uploaded_at=None,
+        has_activity_certificate=True, activity_certificate_uploaded_at=None, has_evidence=False, evidence_uploaded_at=None,
     )
     assert call("GET", TAX_PATH, as_auth_id=OWNER_AUTH).json()["status"] is None
 
@@ -824,3 +826,36 @@ def test_verified_legacy_tax_data_cannot_publish_until_boleta_declaration_is_rev
     assert edited.json()["published"] is True
     db.refresh(company)
     assert company.public_activated_at == activation
+
+
+@pytest.mark.parametrize(("caller", "kind"), [(OWNER_AUTH, "company"), (INDEPENDENT_AUTH, "solo")])
+def test_tax_submission_requires_activity_certificate(call, db, scenario, caller, kind):
+    profile = scenario[kind]
+    profile.activity_certificate_key = None
+    db.commit()
+    body = _tax_body()
+    if kind == "solo":
+        body.pop("legal_name")
+    response = call("PUT", TAX_PATH, as_auth_id=caller, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "Debes subir el certificado de inicio de actividades."
+    assert profile.tax_status is None
+
+
+def test_verified_tax_without_certificate_blocks_new_publication(call, db, scenario):
+    company = scenario["company"]
+    _verify_tax(db, company)
+    company.activity_certificate_key = None
+    db.commit()
+    path = "/api/provider/profile"
+    assert call("PUT", path, as_auth_id=OWNER_AUTH, json=_profile_body()).json()["missing"] == ["tax_verification"]
+    blocked = call("POST", f"{path}/publish", as_auth_id=OWNER_AUTH)
+    assert blocked.status_code == 422 and blocked.json()["detail"]["missing"] == ["tax_verification"]
+    company.boleta_enabled_declared = False
+    db.commit()
+    both_missing = call("POST", f"{path}/publish", as_auth_id=OWNER_AUTH)
+    assert both_missing.status_code == 422
+    assert both_missing.json()["detail"]["missing"] == ["tax_verification", "boleta_enablement"]
+    company.public_activated_at = utc_now()
+    db.commit()
+    assert call("PUT", path, as_auth_id=OWNER_AUTH, json=_profile_body()).json()["published"]

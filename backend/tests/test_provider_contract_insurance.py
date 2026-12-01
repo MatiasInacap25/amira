@@ -124,6 +124,7 @@ def _accept(db: Session, profile: Perfil, version: str | None = None) -> None:
 
 
 def _ready_profile(api: Api, db: Session, profile: Perfil) -> None:
+    profile.activity_certificate_key = f"activity-certificates/{profile.id}/fixture.pdf"
     profile.tax_status = "verified"
     profile.boleta_enabled_declared = True
     profile.boleta_enabled_declared_at = utc_now()

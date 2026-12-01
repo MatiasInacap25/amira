@@ -32,9 +32,12 @@ Objective: providers upload their SII activity-start certificate with their tax 
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1 | Codex (herdr, user request) | pending | — |
+| T1 | S1 | Codex (herdr, user request) | complete | `feat(provider): require an activity-start certificate` |
 | T2 | S2, S3 | Codex (herdr, user request) | pending | — |
 
 ## Log
 - L1 (2026-12-01) User request: see S0, plus "realiza el plan y abre codex pero no le pases el plan todavia".
 - L2 (2026-12-01) Risk high: migration (item 1), private documents and admin permissions (item 2), publish rule (item 3) → native review before shipping.
+- L3: The user approved S0: every provider kind must upload the certificate; existing publication is preserved. Implementation is local, without workers, dotenv, or live services.
+- L4 (T1): RED — `uv run --offline pytest -q tests/test_provider_tax_evidence.py tests/test_provider_profile_routes.py -k 'activity_certificate or without_certificate'`: 8 failures (upload route absent; submission and publication unguarded). Playwright's company tax submission test failed because the upload input did not exist.
+- L5 (T1): GREEN — focused backend certificate, profile, compliance and migration graph suites: 146 passed. Playwright `page-cuenta-perfil-proveedor.spec.ts`: 38 passed. Additive migration `20261201_0004` follows `20261201_0003`.

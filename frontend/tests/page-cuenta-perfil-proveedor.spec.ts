@@ -43,6 +43,8 @@ type TaxData = {
   declares_active_activities: boolean;
   boleta_enabled_declared: boolean;
   boleta_enabled_declared_at: string | null;
+  has_activity_certificate: boolean;
+  activity_certificate_uploaded_at: string | null;
   has_evidence: boolean;
   evidence_uploaded_at: string | null;
   status: "pending" | "verified" | "rejected" | null;
@@ -61,6 +63,7 @@ const verifiedTaxData: TaxData = {
   declares_active_activities: true,
   boleta_enabled_declared: true,
   boleta_enabled_declared_at: "2026-11-25T12:00:00Z",
+  has_activity_certificate: true, activity_certificate_uploaded_at: "2026-11-25T12:00:00Z",
   has_evidence: false,
   evidence_uploaded_at: null,
   status: "verified",
@@ -72,6 +75,7 @@ const emptyCompanyTaxData: TaxData = {
   ...verifiedTaxData, legal_name: null, activity_code: null, activity_description: null,
   tax_address: null, tax_commune_code: null, activity_start_date: null, declares_active_activities: false,
   boleta_enabled_declared: false, boleta_enabled_declared_at: null,
+  has_activity_certificate: false, activity_certificate_uploaded_at: null,
   status: null, reviewed_at: null,
 };
 
@@ -177,6 +181,7 @@ async function installProfileMocks(page: Page, options: MockOptions) {
     },
     taxBodies: [] as Array<Record<string, unknown>>,
     taxReads: 0,
+    certificateUploads: [] as string[],
     evidenceCalls: [] as string[],
     evidenceMultipart: null as string | null,
     contract: { ...currentContract, ...options.contract },
@@ -229,6 +234,17 @@ async function installProfileMocks(page: Page, options: MockOptions) {
         state.taxData = { ...state.taxData, ...body, status: "pending", rejection_reason: null, reviewed_at: null };
       }
       return route.fulfill({ headers: corsHeaders, json: state.taxData });
+    }
+    if (path === "/api/provider/profile/tax-data/activity-certificate" && method === "POST") {
+      state.certificateUploads.push(request.postData() ?? "");
+      state.taxData = {
+        ...state.taxData, has_activity_certificate: true, activity_certificate_uploaded_at: "2026-12-01T12:00:00Z",
+        status: "pending", rejection_reason: null, reviewed_at: null,
+      };
+      return route.fulfill({ status: 201, headers: corsHeaders, json: state.taxData });
+    }
+    if (path === "/api/provider/profile/tax-data/activity-certificate/url" && method === "GET") {
+      return route.fulfill({ headers: corsHeaders, json: { url: certificateUrl, expires_in: 300 } });
     }
     if (path === "/api/provider/profile/tax-data/evidence/url" && method === "GET") {
       state.evidenceCalls.push("view");
@@ -647,6 +663,7 @@ test("company driver does not see the provider form", async ({ page }) => {
   await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toHaveCount(0);
 });
 
+const certificateUrl = "https://storage.example.test/certificate.pdf?token=test";
 const evidenceUrl = "https://storage.example.test/boleta.pdf?token=test";
 
 const taxForm = (page: Page) => main(page).getByRole("region", { name: "Datos tributarios" });
@@ -681,7 +698,22 @@ test("company owner submits tax data with legal name, read-only RUT and SII decl
   await taxSave(page).click();
   expect(state.taxBodies).toHaveLength(0);
   await boleta.check();
+  const certificate = tax.getByLabel("Certificado de inicio de actividades", { exact: true });
+  await expect(certificate).toHaveAccessibleDescription("Descárgalo desde el sitio del SII (Situación tributaria de terceros o Carpeta tributaria).");
   await taxSave(page).click();
+  await expect(tax.getByText("Debes subir el certificado de inicio de actividades.", { exact: true })).toBeVisible();
+  expect(state.taxBodies).toHaveLength(0);
+  await certificate.setInputFiles({ name: "certificate.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await tax.getByRole("button", { name: "Subir certificado" }).click();
+  await expect(tax.getByRole("button", { name: "Ver certificado" })).toBeVisible();
+  await tax.getByRole("button", { name: "Ver certificado" }).click();
+  await expect(tax.getByRole("link", { name: "Abrir certificado" })).toHaveAttribute("href", certificateUrl);
+  await certificate.setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from("test") });
+  await tax.getByRole("button", { name: "Reemplazar certificado" }).click();
+  await expect(certificate).toHaveValue("");
+  expect(state.certificateUploads.map((body) => body.match(/filename="([^"]+)"/)?.[1])).toEqual(["certificate.pdf", "replacement.png"]);
+  await taxSave(page).click();
+  await expect.poll(() => state.taxBodies.length).toBe(1);
   await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
   expect(state.taxBodies).toEqual([{
     legal_name: "Transportes Cordillera SpA",
