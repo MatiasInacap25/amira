@@ -43,11 +43,11 @@ def test_document_freezes_content_and_records_authorized_signers(call, db, servi
     content = body["content"]
     assert body["number"] == f"CP-{service.id}"
     assert body["signatures"] == [] and body["canSign"] is True
-    assert content["customer"] == {"name": "Casey Customer", "rut": "12345678-5", "address": "A"}
+    assert content["customer"] == {"name": "Casey Customer", "rut": "12345678-5", "address": "A, Santiago"}
     assert content["carrier"] == {"name": "Transportes Legal SpA", "rut": "76111222-3", "address": "Oficina 12"}
-    assert content["consignee"]["address"] == content["destination"] == "B"
+    assert content["consignee"]["address"] == content["destination"] == "B, Valparaíso"
     assert content["consignee"]["name"] == content["customer"]["name"]
-    assert content["origin"] == content["issuePlace"] == "A" and content["issuedAt"].endswith("Z")
+    assert content["origin"] == content["issuePlace"] == "A, Santiago" and content["issuedAt"].endswith("Z")
     assert content["deliveryAt"].endswith("Z")
     assert Decimal(content["weightKg"]) == Decimal("26.50") and content["packageCount"] == 3
     assert Decimal(content["freightPrice"]) == Decimal("150000") and content["description"] == "Tres cajas"
@@ -179,3 +179,85 @@ def test_provider_signing_rechecks_assignment_after_taking_service_lock(call, db
                       json={"confirm": True, "revision": draft["revision"]})
     assert result.status_code == 404
     assert call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["signatures"] == []
+
+
+def _assign(db, service, driver, vehicle):
+    from sqlalchemy import delete
+    from amira_api.models import ServicioAsignacion
+
+    db.execute(delete(ServicioAsignacion).where(ServicioAsignacion.service_id == service.id))
+    db.add(ServicioAsignacion(id=uuid4(), service_id=service.id, driver_id=driver.id, vehicle_id=vehicle.id,
+                              assigned_by_user_id=service.customer_id))
+    db.commit()
+    db.expire_all()
+
+
+def test_crew_is_live_when_customer_signs_before_assignment(call, db, service, fleet):
+    from sqlalchemy import delete
+    from amira_api.models import ServicioAsignacion
+
+    db.execute(delete(ServicioAsignacion).where(ServicioAsignacion.service_id == service.id))
+    db.commit()
+    db.expire_all()
+    draft = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert draft["content"]["assignments"] == []
+    assert call("POST", endpoint(service), as_auth_id=CUSTOMER_AUTH,
+                json={"confirm": True, "revision": draft["revision"]}).status_code == 200
+
+    _assign(db, service, fleet.gus, fleet.van)
+    provider = call("GET", endpoint(service, "provider"), as_auth_id=OWNER_AUTH).json()
+    assert provider["content"]["assignments"] == [{"driver": "Gus Second", "plate": "ABCD12"}]
+    assert provider["revision"] == draft["revision"]
+    signed = call("POST", endpoint(service, "provider"), as_auth_id=OWNER_AUTH,
+                  json={"confirm": True, "revision": draft["revision"]})
+    assert signed.status_code == 200
+    assert len(signed.json()["signatures"]) == 2
+
+
+def test_crew_reassignment_after_both_signatures_is_reflected_and_keeps_signatures(call, db, service, fleet):
+    for side, actor in [("customer", CUSTOMER_AUTH), ("provider", OWNER_AUTH)]:
+        draft = call("GET", endpoint(service, side), as_auth_id=actor).json()
+        assert call("POST", endpoint(service, side), as_auth_id=actor,
+                    json={"confirm": True, "revision": draft["revision"]}).status_code == 200
+    before = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert before["content"]["assignments"] == [{"driver": "Eli Employee", "plate": "ABCD12"}]
+
+    _assign(db, service, fleet.gus, fleet.truck)
+    after = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert after["content"]["assignments"] == [{"driver": "Gus Second", "plate": after["content"]["assignments"][0]["plate"]}]
+    assert after["content"]["assignments"][0]["plate"] != "ABCD12"
+    assert after["signatures"] == before["signatures"] and len(after["signatures"]) == 2
+    assert {k: v for k, v in after["content"].items() if k != "assignments"} == \
+        {k: v for k, v in before["content"].items() if k != "assignments"}
+
+
+def test_legacy_snapshot_crew_is_ignored_on_read(call, db, service, fleet):
+    from amira_api.models import ServiceWaybill
+
+    draft = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert call("POST", endpoint(service), as_auth_id=CUSTOMER_AUTH,
+                json={"confirm": True, "revision": draft["revision"]}).status_code == 200
+    record = db.get(ServiceWaybill, service.id)
+    record.snapshot = {**record.snapshot, "assignments": [{"driver": "Stale Person", "plate": "ZZZZ99"}]}
+    db.commit()
+    db.expire_all()
+    body = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()
+    assert body["content"]["assignments"] == [{"driver": "Eli Employee", "plate": "ABCD12"}]
+
+
+def test_commune_is_appended_to_addresses_without_duplicating(call, db, service):
+    service.form.origin = service.accepted_quotation.origin = "Av. Uno 123"
+    service.form.destination = service.accepted_quotation.destination = "Calle Dos 45, VALPARAISO"
+    service.form.origin_commune_code, service.form.destination_commune_code = "13101", "05101"
+    db.commit()
+    content = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["content"]
+    assert content["origin"] == content["issuePlace"] == content["customer"]["address"] == "Av. Uno 123, Santiago"
+    assert content["destination"] == content["consignee"]["address"] == "Calle Dos 45, VALPARAISO"
+
+
+def test_address_is_unchanged_without_commune_code(call, db, service):
+    service.form.origin = service.accepted_quotation.origin = "Av. Uno 123"
+    service.form.origin_commune_code = None
+    db.commit()
+    content = call("GET", endpoint(service), as_auth_id=CUSTOMER_AUTH).json()["content"]
+    assert content["origin"] == content["issuePlace"] == "Av. Uno 123"
