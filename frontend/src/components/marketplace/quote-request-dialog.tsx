@@ -145,7 +145,8 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
       origin: String(form.get("origin") ?? "").trim(),
       destination: String(form.get("destination") ?? "").trim(),
       requestedAt: requestedAt ? new Date(requestedAt).toISOString() : null,
-      estimatedWeight: weight || null,
+      estimatedWeight: weight,
+      packageCount: Number(form.get("packageCount")),
       estimatedVolume: volume || null,
       description: String(form.get("description") ?? "").trim() || null,
       // The measures input was removed; the API field stays for legacy rows.
@@ -277,7 +278,8 @@ export function QuoteRequestDialog({ open, profile, selectedServiceId, onClose, 
             <label className="marketplace-field" htmlFor="quote-destination-address"><span>{joiningTrip ? "Dirección de entrega" : "Dirección de destino"}</span><input autoComplete="street-address" id="quote-destination-address" maxLength={300} name="destination" required /></label>
             <label className="marketplace-field" htmlFor="quote-date"><span>Fecha deseada</span><input aria-invalid={scheduleError ? true : undefined} id="quote-date" min={localDateToday()} name="requestedDate" onChange={() => setScheduleError("")} type="date" /></label>
             <label className="marketplace-field" htmlFor="quote-time"><span>Hora deseada</span><input aria-invalid={scheduleError ? true : undefined} id="quote-time" name="requestedTime" onChange={() => setScheduleError("")} type="time" /></label>
-            <label className="marketplace-field" htmlFor="quote-weight"><span>Peso estimado (kg){!requiresCapacity && " (opcional)"}</span><input id="quote-weight" min={requiresCapacity ? "0.01" : "0"} name="estimatedWeight" required={requiresCapacity} step="0.01" type="number" /></label>
+            <label className="marketplace-field" htmlFor="quote-weight"><span>Peso estimado (kg)</span><input id="quote-weight" min="0.01" name="estimatedWeight" required step="0.01" type="number" /></label>
+            <label className="marketplace-field" htmlFor="quote-packages"><span>Número de bultos</span><input id="quote-packages" min="1" max="2147483647" name="packageCount" required step="1" type="number" /></label>
             <label className="marketplace-field" htmlFor="quote-volume"><span>Volumen estimado (m³){!requiresCapacity && " (opcional)"}</span><input id="quote-volume" min={requiresCapacity ? "0.001" : "0"} name="estimatedVolume" required={requiresCapacity} step="0.001" type="number" /></label>
           </div>
           {scheduleError && <p className="marketplace-field-error" id="quote-schedule-error" role="alert">{scheduleError}</p>}

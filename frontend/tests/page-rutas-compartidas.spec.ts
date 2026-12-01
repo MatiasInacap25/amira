@@ -359,6 +359,7 @@ test("signed-out visitor who tries to join is asked to sign in before the reques
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
   await dialog.locator("#quote-weight").fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
   await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
@@ -387,6 +388,7 @@ test("joining sends requestedTripId with the customer's pickup and delivery", as
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
   await dialog.locator("#quote-weight").fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
   await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
@@ -423,6 +425,7 @@ test("joining hides the sharing question and sends acceptsSharing true", async (
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
   await dialog.locator("#quote-weight").fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
   await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 
@@ -449,6 +452,7 @@ test("shows the latest available capacity when the join is rejected", async ({ p
   await dialog.getByLabel("Dirección de recogida", { exact: true }).fill("Av. Matta 123");
   await dialog.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Brasil 1");
   await dialog.locator("#quote-weight").fill("10");
+  await dialog.getByLabel("Número de bultos", { exact: true }).fill("2");
   await dialog.locator("#quote-volume").fill("1");
   await dialog.getByRole("button", { name: "Enviar solicitud" }).click();
 

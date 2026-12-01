@@ -15,6 +15,7 @@ from amira_api.evidence_storage import (
     EvidenceStorage, get_chat_attachment_storage_resolver, get_evidence_storage_resolver, get_request_image_storage_resolver,
 )
 from amira_api.settings import Settings, get_settings
+from amira_api.waybill import WaybillView, read_waybill, visible_service
 
 router = APIRouter(prefix="/operations")
 Resource = Literal["requests", "quotations", "services", "chats", "trips"]
@@ -58,6 +59,13 @@ def item(resource: Resource, record_id: UUID, session: Database, settings: AppSe
          request_storage: RequestStorage, service_storage: ServiceStorage, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return operations.detail(session, resource, record_id, settings, request_storage, service_storage)
+
+
+@router.get("/services/{record_id}/waybill", response_model=WaybillView)
+def get_admin_waybill(record_id: UUID, admin: AdminUser, session: Database, response: Response) -> WaybillView:
+    service = visible_service(session, record_id)
+    response.headers["Cache-Control"] = "no-store"
+    return read_waybill(session, service)
 
 
 @router.post("/chats/{record_id}/transcript")

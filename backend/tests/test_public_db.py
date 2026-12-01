@@ -80,10 +80,19 @@ def test_database_engine_forces_psycopg_tls_and_bounded_timeouts(monkeypatch) ->
         engine.dispose()
 
 
+def load_waybill_migration():
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "20261130_0005_service_waybill.py"
+    spec = spec_from_file_location("service_waybill_migration", path)
+    migration = module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+    return migration
+
+
 def test_rls_migrations_cover_all_tables_and_alembic_history() -> None:
     migration = load_public_migration()
 
-    assert len(Base.metadata.tables) == 39
+    assert len(Base.metadata.tables) == 40
     assert (
         (set(migration.PUBLIC_TABLES) - {"alembic_version"})
         | set(load_auth_migration().RLS_TABLES)
@@ -96,6 +105,7 @@ def test_rls_migrations_cover_all_tables_and_alembic_history() -> None:
         | set(load_tax_documents_migration().RLS_TABLES)
         | set(load_admin_audit_migration().RLS_TABLES)
         | set(load_contract_insurance_migration().RLS_TABLES)
+        | set(load_waybill_migration().RLS_TABLES)
     ) == set(Base.metadata.tables)
     assert "alembic_version" in migration.PUBLIC_TABLES
 

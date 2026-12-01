@@ -1,3 +1,4 @@
+import { waybillStartError } from "@/lib/service-waybill";
 import { ServiceRequestError, type ServiceStatus } from "@/lib/marketplace-api";
 
 // Pure display rules for "Mis servicios". Kept free of React so they can be reused by list and detail views.
@@ -115,6 +116,8 @@ export function serviceActionErrorMessage(cause: unknown, action: ServiceAction)
   if (cause instanceof TypeError) return NO_CONNECTION_MESSAGE;
   if (!(cause instanceof ServiceRequestError)) return GENERIC_MESSAGE;
   const { status, detail } = cause;
+  const waybillError = action === "start" ? waybillStartError(status, detail) : null;
+  if (waybillError) return waybillError;
   if (status === 401) return SESSION_EXPIRED_MESSAGE;
   if (status === 409 && (action === "claim" || action === "consent") && detail) {
     const conflict = CUSTOMER_CONFLICT_MESSAGES.get(detail);

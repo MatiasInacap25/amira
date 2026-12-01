@@ -1223,3 +1223,21 @@ a.auth-back-link[href="/panel"]::before { content: "←" / ""; font-size: 1.15em
 .statement-chip-por_liberar { background: #fff4e8; color: #9a4b12; }
 .statement-chip-retenido { background: #fff4f0; color: #8a3928; }
 .statement-chip-reembolsado { background: #eef1f4; color: #496372; }
+
+.waybill-panel { display: grid; gap: 12px; min-width: 0; }
+.waybill-panel a { text-decoration: underline; }
+.waybill-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 8px 16px; margin: 0; }
+.waybill-facts div { overflow-wrap: anywhere; break-inside: avoid; }
+.waybill-facts dt { font-weight: 600; }
+.waybill-facts dd { margin: 0; }
+.waybill-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.waybill-print-page { display: grid; justify-content: center; padding: 16px; }
+.waybill-print-document { width: min(760px, calc(100vw - 32px)); max-height: none; }
+.waybill-print-document .waybill-facts { display: grid; }
+.waybill-print-document .waybill-facts > div { display: block; }
+.waybill-print-document .waybill-facts dd { text-align: left; }
+@media print {
+  .waybill-print-page { display: block; padding: 0; }
+  .waybill-print-document { width: 100%; padding: 0; overflow: visible; color: #000; }
+  .waybill-print-document .document-receipt-actions { display: none; }
+}

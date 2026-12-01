@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -229,6 +230,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
           {detail.images.filter((image): image is string => typeof image === "string").map((image, index) =>
             <a className="underline" key={image} href={image} target="_blank" rel="noopener noreferrer">Ver imagen {index + 1}</a>)}
         </section>}
+        {pathname === "/admin/servicios" && <Link className="underline" href={`/cuenta/servicios/${encodeURIComponent(detail.id)}/carta-de-porte?as=admin`}>Ver carta de porte</Link>}
         {pathname.endsWith("/servicios") && watching && <p className="sr-only">Ubicación actualizándose automáticamente.</p>}
         {pathname.endsWith("/documentos") && <div className="mb-4 grid gap-4 sm:grid-cols-2">
           <section>

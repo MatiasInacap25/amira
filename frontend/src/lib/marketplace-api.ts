@@ -283,7 +283,8 @@ export type ServiceRequestInput = {
   origin: string | null;
   destination: string | null;
   requestedAt: string | null;
-  estimatedWeight: string | null;
+  estimatedWeight: string;
+  packageCount: number;
   estimatedVolume: string | null;
   description: string | null;
   cargoMeasurements: string | null;
