@@ -86,9 +86,23 @@ export type ChatTimelineEntry =
   | ({ kind: "message" } & ChatMessage)
   | { kind: "quotation"; quotation: ChatQuotation };
 
+export type ChatRequestDetails = {
+  requestedAt: string | null;
+  description: string | null;
+  origin: string | null;
+  destination: string | null;
+  estimatedWeight: string | null;
+  packageCount: number | null;
+  estimatedVolume: string | null;
+  towedVehicleMake: string | null;
+  towedVehicleModel: string | null;
+  towedVehiclePlate: string | null;
+};
+
 // Payload of GET /api/chats/{id}/messages: the header fields sit flat at the top level.
 export type BackendChatMessagesPage = ChatHeader & {
   viewerRole: ChatViewerRole;
+  requestDetails?: ChatRequestDetails | null;
   timeline: ChatTimelineEntry[];
   nextBefore: string | null;
 };
@@ -101,6 +115,7 @@ export type ChatMessagesPage = {
   hasMore: boolean;
   nextBefore: string | null;
   viewerRole: ChatViewerRole;
+  requestDetails?: ChatRequestDetails | null;
 };
 
 export function adaptChatMessagesPage(page: BackendChatMessagesPage): ChatMessagesPage {
@@ -111,6 +126,7 @@ export function adaptChatMessagesPage(page: BackendChatMessagesPage): ChatMessag
     hasMore: page.nextBefore !== null,
     nextBefore: page.nextBefore,
     viewerRole: page.viewerRole,
+    requestDetails: page.requestDetails,
   };
 }
 

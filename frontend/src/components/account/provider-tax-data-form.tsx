@@ -1,5 +1,6 @@
 "use client";
 
+import { SignedDocument } from "@/components/shared/signed-document";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RegionCommuneSelect } from "@/components/marketplace/region-commune-select";
@@ -9,7 +10,6 @@ import {
   taxDataErrorMessage, uploadActivityCertificate, uploadTaxEvidence,
   type ProviderTaxData, type ProviderTaxDataInput,
 } from "@/lib/provider-tax-data-api";
-import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
 import { createClient } from "@/lib/supabase/client";
 import { PROVIDER_PROFILE_QUERY_KEY } from "./provider-profile-form";
 
@@ -102,7 +102,6 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
       cacheSavedTaxData(saved);
     },
   });
-  const certificateHref = signedTaxEvidenceHref(certificateLink.data?.url);
   const certificateError = changeCertificate.error ?? certificateLink.error;
   const evidenceInput = useRef<HTMLInputElement>(null);
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
@@ -131,7 +130,6 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
   const busy = mutation.isPending || changeEvidence.isPending || evidenceLink.isPending
     || changeCertificate.isPending || certificateLink.isPending;
   const canAttach = data.boleta_enabled_declared && Boolean(data.status);
-  const evidenceHref = signedTaxEvidenceHref(evidenceLink.data?.url);
   const evidenceError = changeEvidence.error ?? evidenceLink.error;
 
   function cacheSavedTaxData(saved: ProviderTaxData) {
@@ -245,12 +243,14 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
               {data.has_activity_certificate ? "Reemplazar certificado" : "Subir certificado"}
             </button>
             {data.has_activity_certificate && (
-              <button className="button button-secondary" type="button" onClick={() => certificateLink.mutate()}>
+              <button className="button button-secondary" type="button" disabled={certificateLink.isPending} onClick={() => certificateLink.mutate()}>
                 Ver certificado
               </button>
             )}
-            {certificateHref && <a href={certificateHref} target="_blank" rel="noopener noreferrer">Abrir certificado</a>}
           </div>
+          {data.has_activity_certificate && certificateLink.data && <SignedDocument
+            title="Vista previa del certificado de inicio de actividades" url={certificateLink.data.url}
+            kind={certificateLink.data.kind} expiresIn={certificateLink.data.expires_in} empty="Sin certificado disponible." />}
           {showCertificateRequired && (
             <p className="marketplace-field-error" role="alert">Debes subir el certificado de inicio de actividades.</p>
           )}
@@ -276,15 +276,17 @@ function TaxFields({ data, isCompany, ownerId }: OwnerProps & { data: ProviderTa
               {data.has_evidence ? "Reemplazar comprobante" : "Subir comprobante"}
             </button>
             {data.has_evidence && <>
-              <button className="button button-secondary" type="button" onClick={() => evidenceLink.mutate()}>
+              <button className="button button-secondary" type="button" disabled={evidenceLink.isPending} onClick={() => evidenceLink.mutate()}>
                 Ver comprobante
               </button>
-              {evidenceHref && <a href={evidenceHref} target="_blank" rel="noopener noreferrer">Abrir comprobante</a>}
               <button className="button button-secondary" type="button" onClick={() => changeEvidence.mutate(null)}>
                 Quitar
               </button>
             </>}
           </div>
+          {data.has_evidence && evidenceLink.data && <SignedDocument
+            title="Vista previa del comprobante de boleta electrónica" url={evidenceLink.data.url}
+            kind={evidenceLink.data.kind} expiresIn={evidenceLink.data.expires_in} empty="Sin comprobante disponible." />}
           {evidenceError && <p className="marketplace-field-error" role="alert">{taxDataErrorMessage(evidenceError)}</p>}
         </div>
       </fieldset>

@@ -11,6 +11,7 @@
     "providerProfileId": "9d3c2f1e-8a4b-4c7d-9e6f-1a2b3c4d5e6f"
   },
   "viewerRole": "customer",
+  "requestDetails": null,
   "timeline": [
     {
       "kind": "message",

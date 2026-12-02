@@ -163,11 +163,12 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
           )}
           <div ref={endRef} />
 
-          {quotationOpen && (
+          {quotationOpen && chat && (
             <QuotationDialog
               chatId={chatId}
               onClose={() => setQuotationOpen(false)}
-              serviceName={chat?.serviceName ?? ""}
+              chat={chat}
+              requestDetails={pages[0]?.requestDetails}
               onCreated={refreshThread}
             />
           )}

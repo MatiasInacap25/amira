@@ -1,5 +1,6 @@
 "use client";
 
+import { SignedDocument } from "@/components/shared/signed-document";
 import { useRef, useState, type ChangeEvent } from "react";
 import { sendWithTokenRetry } from "@/lib/customer-request-retry";
 import { readAccessToken, refreshAccessToken } from "@/lib/customer-session";
@@ -22,26 +23,21 @@ type Props = {
 const LOAD_ERROR = "No pudimos abrir el documento. Inténtalo nuevamente.";
 const UPLOAD_ERROR = "No pudimos subir el documento. Inténtalo nuevamente.";
 
-/** Guía de despacho or factura of a merchandise service. The signed link is requested per click and never stored. */
+/** Guía de despacho or factura of a merchandise service. Request a signed link on demand. */
 export function ServiceMerchandiseDocument({ serviceId, side, uploadedAt, canUpload, onChanged }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const [link, setLink] = useState<MerchandiseDocumentLink | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function open() {
     if (busy) return;
-    // The tab is opened synchronously so the pop-up blocker allows it; the signed URL is set once it arrives.
-    const tab = window.open("", "_blank");
-    if (tab) tab.opener = null;
     setBusy(true);
     setError("");
     try {
       const response = await sendWithTokenRetry((token) => requestMerchandiseDocumentLink(token, side, serviceId), readAccessToken, refreshAccessToken);
-      const link = await parseServiceResponse<MerchandiseDocumentLink>(response);
-      if (tab) tab.location.href = link.url;
-      else window.location.assign(link.url);
+      setLink(await parseServiceResponse<MerchandiseDocumentLink>(response));
     } catch {
-      tab?.close();
       setError(LOAD_ERROR);
     } finally {
       setBusy(false);
@@ -59,6 +55,7 @@ export function ServiceMerchandiseDocument({ serviceId, side, uploadedAt, canUpl
     try {
       const response = await sendWithTokenRetry((token) => uploadMerchandiseDocument(token, serviceId, file), readAccessToken, refreshAccessToken);
       await parseServiceResponse(response);
+      setLink(null);
       onChanged();
     } catch (cause) {
       setError(cause instanceof ServiceRequestError && cause.status === 409 && cause.detail ? cause.detail : UPLOAD_ERROR);
@@ -76,6 +73,8 @@ export function ServiceMerchandiseDocument({ serviceId, side, uploadedAt, canUpl
     {uploadedAt && <button className="button button-secondary" disabled={busy} onClick={() => void open()} type="button">
       {customer ? "Ver documento" : "Ver guía o factura"}
     </button>}
+    {uploadedAt && link && <SignedDocument title="Vista previa de la guía o factura" url={link.url}
+      kind={link.kind} expiresAt={link.expiresAt} empty="Sin documento disponible." />}
     {customer && canUpload && <>
       <input accept={MERCHANDISE_DOCUMENT_ACCEPT} aria-label="Archivo de la guía de despacho o factura" disabled={busy} hidden
         onChange={(event) => void choose(event)} ref={input} type="file" />

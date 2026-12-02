@@ -244,11 +244,11 @@ async function installProfileMocks(page: Page, options: MockOptions) {
       return route.fulfill({ status: 201, headers: corsHeaders, json: state.taxData });
     }
     if (path === "/api/provider/profile/tax-data/activity-certificate/url" && method === "GET") {
-      return route.fulfill({ headers: corsHeaders, json: { url: certificateUrl, expires_in: 300 } });
+      return route.fulfill({ headers: corsHeaders, json: { url: certificateUrl, kind: "pdf", expires_in: 300 } });
     }
     if (path === "/api/provider/profile/tax-data/evidence/url" && method === "GET") {
       state.evidenceCalls.push("view");
-      return route.fulfill({ headers: corsHeaders, json: { url: evidenceUrl, expires_in: 300 } });
+      return route.fulfill({ headers: corsHeaders, json: { url: evidenceUrl, kind: "image", expires_in: 300 } });
     }
     if (path === "/api/provider/profile/tax-data/evidence" && (method === "POST" || method === "DELETE")) {
       const attached = method === "POST";
@@ -664,7 +664,7 @@ test("company driver does not see the provider form", async ({ page }) => {
 });
 
 const certificateUrl = "https://storage.example.test/certificate.pdf?token=test";
-const evidenceUrl = "https://storage.example.test/boleta.pdf?token=test";
+const evidenceUrl = "https://storage.example.test/boleta.png?token=test";
 
 const taxForm = (page: Page) => main(page).getByRole("region", { name: "Datos tributarios" });
 const taxSave = (page: Page) => taxForm(page).getByRole("button", { name: "Guardar datos tributarios" });
@@ -706,8 +706,10 @@ test("company owner submits tax data with legal name, read-only RUT and SII decl
   await certificate.setInputFiles({ name: "certificate.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
   await tax.getByRole("button", { name: "Subir certificado" }).click();
   await expect(tax.getByRole("button", { name: "Ver certificado" })).toBeVisible();
+  await page.route(certificateUrl, (route) => route.fulfill({ contentType: "application/pdf", body: "%PDF-1.4" }));
   await tax.getByRole("button", { name: "Ver certificado" }).click();
-  await expect(tax.getByRole("link", { name: "Abrir certificado" })).toHaveAttribute("href", certificateUrl);
+  await expect(tax.locator('iframe[title="Vista previa del certificado de inicio de actividades"]')).toHaveAttribute("src", certificateUrl);
+  await expect(tax.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveAttribute("href", certificateUrl);
   await certificate.setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: Buffer.from("test") });
   await tax.getByRole("button", { name: "Reemplazar certificado" }).click();
   await expect(certificate).toHaveValue("");
@@ -732,14 +734,16 @@ test("provider uploads, views and removes optional boleta evidence", async ({ pa
   await expect(file).toBeVisible();
   await expect(file).toHaveAccessibleDescription("Por ejemplo, una captura del sistema de boleta electrónica del SII.");
   await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toBeEnabled();
-  await file.setInputFiles({ name: "boleta.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await page.route(evidenceUrl, (route) => route.fulfill({ path: "tests/fixtures/chat-photo.png" }));
+  await file.setInputFiles({ name: "boleta.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") });
   await tax.getByRole("button", { name: "Subir comprobante" }).click();
   await expect(tax.getByText("Pendiente de revisión", { exact: true })).toBeVisible();
   await expect(main(page).getByRole("button", { name: "Publicar perfil" })).toBeDisabled();
-  expect(state.evidenceMultipart).toContain('name="file"; filename="boleta.pdf"');
+  expect(state.evidenceMultipart).toContain('name="file"; filename="boleta.png"');
 
   await tax.getByRole("button", { name: "Ver comprobante" }).click();
-  const link = tax.getByRole("link", { name: "Abrir comprobante" });
+  await expect(tax.getByRole("img", { name: "Vista previa del comprobante de boleta electrónica" })).toBeVisible();
+  const link = tax.getByRole("link", { name: "Abrir en otra pestaña" });
   await expect(link).toHaveAttribute("href", evidenceUrl);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await tax.getByRole("button", { name: "Quitar", exact: true }).click();
@@ -937,9 +941,12 @@ test("policies show their status chips and the expiry warning", async ({ page })
   await expect(section.getByRole("article", { name: "Póliza POL-OLD" })).toContainText("Vencida");
   await expect(section.getByRole("article", { name: "Póliza POL-OK" })).toContainText("Carga");
 
+  await page.route("https://storage.example.test/poliza.pdf?token=signed", (route) => route.fulfill({ contentType: "application/pdf", body: "%PDF-1.4" }));
   await section.getByRole("article", { name: "Póliza POL-OK" }).getByRole("button", { name: "Ver PDF" }).click();
-  await expect(section.getByRole("link", { name: "Abrir PDF" }).first())
-    .toHaveAttribute("href", "https://storage.example.test/poliza.pdf?token=signed");
+  const policy = section.getByRole("article", { name: "Póliza POL-OK" });
+  const pdfUrl = "https://storage.example.test/poliza.pdf?token=signed";
+  await expect(policy.locator('iframe[title="Póliza PDF"]')).toHaveAttribute("src", pdfUrl);
+  await expect(policy.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveAttribute("href", pdfUrl);
 });
 
 test("without a counting policy the checklist asks for one and publishing stays disabled", async ({ page }) => {

@@ -3,30 +3,32 @@
 import { useEffect, useState } from "react";
 import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
 
-export function SignedDocument({ title, url, kind, expiresIn, empty }: {
-  title: string; url: unknown; kind: unknown; expiresIn: unknown; empty: string;
+export function SignedDocument({ title, url, kind, expiresIn, expiresAt, empty }: {
+  title: string; url: unknown; kind: unknown; expiresIn?: unknown; expiresAt?: string; empty: string;
 }) {
   const href = signedTaxEvidenceHref(url);
+  const ttl = typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : null;
   return <section className="min-w-0 space-y-2" aria-label={title}>
     <h3 className="font-semibold">{title}</h3>
     {href && (kind === "pdf" || kind === "image")
-      ? <DocumentPreview key={href} title={title} href={href} kind={kind}
-        expiresIn={typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : null} />
+      ? <DocumentPreview key={`${href}:${expiresAt ?? ttl}`} title={title} href={href} kind={kind}
+        expiresAt={expiresAt} ttl={ttl} />
       : <p>{empty}</p>}
   </section>;
 }
 
-function DocumentPreview({ title, href, kind, expiresIn }: {
-  title: string; href: string; kind: "pdf" | "image"; expiresIn: number | null;
+function DocumentPreview({ title, href, kind, expiresAt, ttl }: {
+  title: string; href: string; kind: "pdf" | "image"; expiresAt?: string; ttl: number | null;
 }) {
-  const [expired, setExpired] = useState(false);
+  const [deadline] = useState(() => expiresAt ? Date.parse(expiresAt) : ttl === null ? Infinity : Date.now() + ttl);
+  const [expired, setExpired] = useState(() => deadline <= Date.now());
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
-    if (expiresIn === null) return;
-    const timer = window.setTimeout(() => setExpired(true), expiresIn * 1000);
+    if (!Number.isFinite(deadline)) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, deadline - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [expiresIn]);
+  }, [deadline]);
 
   if (expired) return <p role="status">El enlace expiró. Vuelve a cargar la página.</p>;
   return <>
