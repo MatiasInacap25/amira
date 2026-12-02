@@ -120,6 +120,7 @@ class ProviderTaxDataView(BaseModel):
 class TaxEvidenceUrl(BaseModel):
     url: str
     expires_in: int
+    kind: Literal["pdf", "image"]
 
 
 PAYOUT_BANKS = (

@@ -144,6 +144,7 @@ def test_signed_url_is_short_lived_and_limited_to_the_service_parties(api, db, c
         response = api.send("GET", path, auth=auth)
         assert response.status_code == 200, (path, auth)
         assert key in response.json()["url"] and "key" not in response.json()
+        assert response.json()["kind"] == "pdf"
         assert response.headers["cache-control"] == "no-store"
     assert api.storage.signed[-1] == (key, 300)
     api.settings_kwargs["merchandise_document_url_ttl_seconds"] = 60
@@ -159,6 +160,9 @@ def test_signed_url_is_short_lived_and_limited_to_the_service_parties(api, db, c
     admin_path = f"/api/admin/operations/services/{cargo.id}/merchandise-document"
     assert api.send("GET", admin_path, auth=OWNER_AUTH).status_code == 403
     assert key in api.send("GET", admin_path, auth=OTHER_CUSTOMER_AUTH).json()["url"]
+
+    assert api.upload(cargo, JPEG).status_code == 200
+    assert api.send("GET", path_provider, auth=OWNER_AUTH).json()["kind"] == "image"
 
 
 def test_service_detail_tells_each_side_whether_the_document_is_required_and_uploaded(api, db, cargo, fleet):

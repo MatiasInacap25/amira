@@ -35,7 +35,7 @@ export type ProviderTaxDataInput = {
 const TAX_DATA_PATH = "/api/provider/profile/tax-data";
 const CERTIFICATE_PATH = `${TAX_DATA_PATH}/activity-certificate`;
 const TAX_EVIDENCE_PATH = `${TAX_DATA_PATH}/evidence`;
-type TaxEvidenceUrl = { url: string; expires_in: number };
+type TaxEvidenceUrl = { url: string; expires_in: number; kind: "pdf" | "image" };
 class TaxDataRequestError extends Error {}
 
 async function taxDataRequest<T>(token: string, path: string, init: RequestInit): Promise<T> {

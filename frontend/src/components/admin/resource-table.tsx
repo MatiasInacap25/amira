@@ -16,7 +16,7 @@ import { PayoutRelease } from "./payout-release";
 import { AdminTranscript } from "./transcript";
 import { LocationSelect, locationName } from "./location-select";
 import { DetailView } from "./detail-view";
-import { SignedDocument } from "./signed-document";
+import { SignedDocument } from "@/components/shared/signed-document";
 
 type Mutation = { action: string; label: string; reason?: boolean };
 const DESTRUCTIVE_ACTIONS = new Set(["block", "suspend", "unpublish", "revoke", "disable", "reject", "hide", "cancel", "refund", "deactivate", "delete", "close"]);
