@@ -24,6 +24,7 @@ from amira_api.chat_schemas import (
     ChatMessageCreate,
     ChatMessagesPage,
     ChatPage,
+    ChatRequestDetails,
     ChatTimelineMessage,
     ChatTimelineQuotation,
     ChatUnreadTotal,
@@ -39,7 +40,7 @@ from amira_api.evidence_storage import (
     read_capped,
 )
 from amira_api.realtime import ChatEventKind, publish_chat_event, publish_chat_read
-from amira_api.models import Chat, ChatParticipante, Cotizacion, Mensaje
+from amira_api.models import Chat, ChatParticipante, Cotizacion, FormularioServicio, Mensaje
 from amira_api.public_routes import MAX_OFFSET, MAX_PAGE_SIZE
 from amira_api.quotation_service import quotation_view
 from amira_api.settings import Settings, get_settings
@@ -284,7 +285,19 @@ def list_chat_messages(
         raise HTTPException(status_code=404, detail="Chat not found.")
     caller_id = account.id
     caller_name = f"{account.first_name} {account.last_name}"
-    row = session.execute(caller_chats(caller_id).where(Chat.id == chat_id)).mappings().one_or_none()
+    request = FormularioServicio
+    row = session.execute(
+        caller_chats(caller_id).where(Chat.id == chat_id).add_columns(
+            request.requested_at,
+            request.description,
+            request.estimated_weight,
+            request.package_count,
+            request.estimated_volume,
+            request.towed_vehicle_make,
+            request.towed_vehicle_model,
+            request.towed_vehicle_plate,
+        )
+    ).mappings().one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Chat not found.")
 
@@ -337,9 +350,24 @@ def list_chat_messages(
             timeline.append(ChatTimelineQuotation(quotation=quotation_view(quotations[entry.entry_id], now)))
 
     viewer_role = "customer" if row["customer_id"] == caller_id else "provider"
+    request_details = None
+    if viewer_role == "provider":
+        request_details = ChatRequestDetails(
+            requested_at=as_utc(row["requested_at"]) if row["requested_at"] is not None else None,
+            description=row["description"],
+            origin=row["origin_text"],
+            destination=row["destination_text"],
+            estimated_weight=row["estimated_weight"],
+            package_count=row["package_count"],
+            estimated_volume=row["estimated_volume"],
+            towed_vehicle_make=row["towed_vehicle_make"],
+            towed_vehicle_model=row["towed_vehicle_model"],
+            towed_vehicle_plate=row["towed_vehicle_plate"],
+        )
     return ChatMessagesPage(
         **_header(row, caller_id).model_dump(),
         viewer_role=viewer_role,
+        request_details=request_details,
         timeline=timeline,
         next_before=next_before,
     )

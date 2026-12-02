@@ -1,6 +1,7 @@
 """Response models for the customer and provider chat list and chat message views."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -87,7 +88,21 @@ class ChatTimelineQuotation(PublicResponse):
 ChatTimelineEntry = Annotated[ChatTimelineMessage | ChatTimelineQuotation, Field(discriminator="kind")]
 
 
+class ChatRequestDetails(PublicResponse):
+    requested_at: datetime | None
+    description: str | None
+    origin: str | None
+    destination: str | None
+    estimated_weight: Decimal | None
+    package_count: int | None
+    estimated_volume: Decimal | None
+    towed_vehicle_make: str | None
+    towed_vehicle_model: str | None
+    towed_vehicle_plate: str | None
+
+
 class ChatMessagesPage(ChatHeader):
     viewer_role: Literal["customer", "provider"]
+    request_details: ChatRequestDetails | None = None
     timeline: list[ChatTimelineEntry]
     next_before: str | None

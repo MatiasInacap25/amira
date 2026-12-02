@@ -7,6 +7,7 @@ with plain DDL. Everything else comes from the ORM metadata.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -160,6 +161,39 @@ def test_participant_gets_header_and_all_messages_oldest_to_newest(api, scenario
     assert [message["content"] for message in body["timeline"]] == ["Hola, ¿a qué hora llegan?", "x" * 200]
     assert body["timeline"][0]["messageId"] is not None
     assert body["timeline"][0]["sentAt"].startswith("2026-10-01T10:05")
+
+
+def test_linked_request_details_are_available_to_the_chat_provider_only(api, scenario, db):
+    form = scenario.chat_a.form
+    form.requested_at = datetime(2099, 1, 1, 12, tzinfo=timezone.utc)
+    form.description = "Cajas de libros"
+    form.origin = "Bodega principal"
+    form.destination = "Local comercial"
+    form.estimated_weight = Decimal("25.50")
+    form.package_count = 3
+    form.estimated_volume = Decimal("1.250")
+    form.towed_vehicle_make = "Toyota"
+    form.towed_vehicle_model = "Yaris"
+    form.towed_vehicle_plate = "ABCD12"
+    db.commit()
+
+    path = _messages_path(scenario.chat_a.id)
+    response = api(path, as_auth_id=PROVIDER_AUTH)
+    assert response.status_code == 200
+    assert response.json()["requestDetails"] == {
+        "requestedAt": "2099-01-01T12:00:00Z",
+        "description": "Cajas de libros",
+        "origin": "Bodega principal",
+        "destination": "Local comercial",
+        "estimatedWeight": "25.50",
+        "packageCount": 3,
+        "estimatedVolume": "1.250",
+        "towedVehicleMake": "Toyota",
+        "towedVehicleModel": "Yaris",
+        "towedVehiclePlate": "ABCD12",
+    }
+    assert api(path, as_auth_id=CUSTOMER_AUTH).json()["requestDetails"] is None
+    assert api(path, as_auth_id=OTHER_CUSTOMER_AUTH).status_code == 404
 
 
 def test_messages_are_marked_from_me_with_sender_names_per_side(api, scenario):

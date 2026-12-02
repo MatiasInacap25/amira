@@ -544,6 +544,64 @@ test("provider sends a quotation with the entered terms and the dialog closes", 
   expect(new Date(bodies[0].serviceAt as string).getTime()).toBe(new Date("2099-12-30T12:00").getTime());
 });
 
+test.describe("quotation request prefill", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("prefills future cargo terms and submits the provider's edits", async ({ page }) => {
+    await mockThread(page, async (route) => route.fulfill({ json: threadPage({
+      viewerRole: "provider",
+      requestDetails: {
+        requestedAt: "2099-12-30T12:30:00-03:00", description: "Cajas de libros",
+        origin: "Bodega principal", destination: "Local comercial",
+        estimatedWeight: "25.50", packageCount: 3, estimatedVolume: "1.250",
+      },
+    }) }));
+    const posts: unknown[] = [];
+    await page.route("**/api/chats/chat-1/quotations", async (route) => {
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({ json: quotationEntry().quotation });
+    });
+    await signInToChat(page, "provider");
+    await page.getByRole("button", { name: "Enviar cotización" }).click();
+    const dialog = page.getByRole("dialog", { name: "Envía tu cotización" });
+    const amount = dialog.getByLabel("Monto total (IVA incluido)");
+    const date = dialog.getByLabel("Fecha del servicio");
+    const description = dialog.getByLabel("Descripción");
+    await expect(amount).toHaveValue("");
+    await expect(date).toHaveValue("2099-12-30T15:30");
+    await expect(description).toHaveValue(
+      "Cajas de libros\nOrigen: Bodega principal, Santiago\nDestino: Local comercial, Valparaíso\nPeso estimado: 25.5 kg\nBultos: 3\nVolumen estimado: 1.25 m³",
+    );
+
+    await amount.fill("135000");
+    await date.fill("2099-12-31T17:00");
+    await description.fill("Incluye embalaje");
+    await dialog.getByRole("button", { name: "Enviar cotización" }).click();
+    await expect(dialog).toBeHidden();
+    expect(posts).toEqual([{
+      amount: 135000, serviceAt: "2099-12-31T17:00:00.000Z",
+      description: "Incluye embalaje", validityHours: 48,
+    }]);
+  });
+
+  test("prefills tow vehicle details but leaves a past date empty", async ({ page }) => {
+    await mockThread(page, async (route) => route.fulfill({ json: threadPage({
+      viewerRole: "provider", serviceName: "Grúa", destinationCommuneName: null,
+      requestDetails: {
+        requestedAt: "2000-01-01T00:00:00Z", description: "No arranca",
+        towedVehicleMake: "Toyota", towedVehicleModel: "Yaris", towedVehiclePlate: "ABCD12",
+      },
+    }) }));
+    await signInToChat(page, "provider");
+    await page.getByRole("button", { name: "Enviar cotización" }).click();
+    const dialog = page.getByRole("dialog", { name: "Envía tu cotización" });
+    await expect(dialog.getByLabel("Fecha del servicio")).toHaveValue("");
+    await expect(dialog.getByLabel("Descripción")).toHaveValue(
+      "No arranca\nOrigen: Santiago\nVehículo remolcado: Toyota Yaris · Patente: ABCD12",
+    );
+  });
+});
+
 test("provider sees a server rejection of the quotation as a readable message", async ({ page }) => {
   await mockThread(page, async (route) => route.fulfill({ json: threadPage({ viewerRole: "provider" }) }));
   await page.route("**/api/chats/chat-1/quotations", async (route) =>
