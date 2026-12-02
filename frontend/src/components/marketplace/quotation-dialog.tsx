@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChatRequestError } from "@/lib/chats";
+import { ChatRequestError, type ChatHeader, type ChatRequestDetails } from "@/lib/chats";
 import {
   formatClp,
   QUOTATION_DEFAULT_VALIDITY_HOURS,
@@ -17,11 +17,32 @@ type Props = {
   chatId: string;
   onClose: () => void;
   onCreated: () => void;
-  serviceName: string;
+  chat: ChatHeader;
+  requestDetails?: ChatRequestDetails | null;
 };
 
+const DESCRIPTION_MAX_LENGTH = 1000;
+
+function requestDescription(request: ChatRequestDetails, chat: ChatHeader) {
+  const origin = [request.origin, chat.originCommuneName].filter(Boolean).join(", ");
+  const destination = [request.destination, chat.destinationCommuneName].filter(Boolean).join(", ");
+  const vehicle = [request.towedVehicleMake, request.towedVehicleModel].filter(Boolean).join(" ");
+  const plate = request.towedVehiclePlate;
+  const details = [
+    origin && `Origen: ${origin}`,
+    destination && `Destino: ${destination}`,
+    request.estimatedWeight != null && `Peso estimado: ${Number(request.estimatedWeight)} kg`,
+    request.packageCount != null && `Bultos: ${request.packageCount}`,
+    request.estimatedVolume != null && `Volumen estimado: ${Number(request.estimatedVolume)} m³`,
+    (vehicle || plate) && `Vehículo remolcado: ${[vehicle, plate && `Patente: ${plate}`].filter(Boolean).join(" · ")}`,
+  ].filter(Boolean).join("\n");
+  const description = request.description?.trim() ?? "";
+  const limit = Math.max(0, DESCRIPTION_MAX_LENGTH - details.length - (details ? 1 : 0));
+  return [description.slice(0, limit).trimEnd(), details].filter(Boolean).join("\n").slice(0, DESCRIPTION_MAX_LENGTH);
+}
+
 // datetime-local expects local "YYYY-MM-DDTHH:mm" values; the browser compares them as local time.
-function localDateTimeNow(now = new Date()) {
+function localDateTimeValue(now = new Date()) {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
@@ -35,12 +56,21 @@ function sendErrorMessage(cause: unknown): string {
   return "No pudimos enviar la cotización. Revisa tu conexión e inténtalo nuevamente.";
 }
 
-// Mounted only while open, so every opening starts with an empty form.
-export function QuotationDialog({ chatId, onClose, onCreated, serviceName }: Props) {
+// Snapshot the request on opening so a chat refresh does not reset the provider’s edits.
+export function QuotationDialog({ chatId, onClose, onCreated, chat, requestDetails }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [minServiceAt] = useState(() => localDateTimeNow());
+  const [initial] = useState(() => {
+    const now = new Date();
+    const requested = requestDetails?.requestedAt ? new Date(requestDetails.requestedAt) : null;
+    const serviceAt = requested && requested > now ? localDateTimeValue(requested) : "";
+    return {
+      minServiceAt: localDateTimeValue(now),
+      serviceAt,
+      description: requestDetails ? requestDescription(requestDetails, chat) : "",
+    };
+  });
   const [amountInput, setAmountInput] = useState("");
   // Live preview of the IVA split; shown only while the typed total is a positive whole number of pesos.
   const amountValue = Number(amountInput);
@@ -108,7 +138,7 @@ export function QuotationDialog({ chatId, onClose, onCreated, serviceName }: Pro
       <form className="quote-request-form" noValidate onSubmit={submit}>
         <div className="marketplace-field quotation-service-type">
           <span>Tipo de servicio</span>
-          <p>{serviceName}</p>
+          <p>{chat.serviceName}</p>
         </div>
         <label className="marketplace-field" htmlFor="quotation-amount">
           <span>Monto total (IVA incluido)</span>
@@ -129,11 +159,11 @@ export function QuotationDialog({ chatId, onClose, onCreated, serviceName }: Pro
         )}
         <label className="marketplace-field" htmlFor="quotation-service-at">
           <span>Fecha del servicio</span>
-          <input id="quotation-service-at" min={minServiceAt} name="serviceAt" type="datetime-local" />
+          <input defaultValue={initial.serviceAt} id="quotation-service-at" min={initial.minServiceAt} name="serviceAt" type="datetime-local" />
         </label>
         <label className="marketplace-field" htmlFor="quotation-description">
           <span>Descripción</span>
-          <textarea id="quotation-description" maxLength={1000} name="description" placeholder="Qué incluye el servicio y el vehículo." rows={4} />
+          <textarea defaultValue={initial.description} id="quotation-description" maxLength={DESCRIPTION_MAX_LENGTH} name="description" placeholder="Qué incluye el servicio y el vehículo." rows={4} />
         </label>
         <label className="marketplace-field" htmlFor="quotation-validity">
           <span>Vigencia (horas)</span>

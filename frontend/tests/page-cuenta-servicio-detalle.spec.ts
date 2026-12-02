@@ -537,20 +537,25 @@ test("a service already confirmed by the customer shows the consent date and no 
   await expect(page.getByRole("button", { name: "Reclamar" })).toHaveCount(0);
 });
 
-test("customer delivery photo loads on request and shows the image", async ({ page }) => {
-  await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail({ deliveryPhotoAvailable: true }) }));
-  await page.route("**/api/customer/services/service-1/delivery-photo", async (route) =>
-    route.fulfill({ json: { url: `data:image/png;base64,${PNG_BASE64}`, expiresAt: inHours(1) } }),
-  );
-  await signInTo(page, "client");
+for (const side of ["customer", "provider"] as const) {
+  test(`${side} delivery photo loads inline and offers the signed link fallback`, async ({ page }) => {
+    const photoUrl = "https://storage.example.test/delivery-photo.png";
+    await mockServiceDetail(page, side, async (route) =>
+      route.fulfill({ json: serviceDetail({ viewerRole: side, deliveryPhotoAvailable: true }) }));
+    await page.route(`**/api/${side}/services/service-1/delivery-photo`, (route) =>
+      route.fulfill({ json: { url: photoUrl, expiresAt: inHours(1) } }));
+    await page.route(photoUrl, (route) => route.fulfill({ contentType: "image/png", body: Buffer.from(PNG_BASE64, "base64") }));
+    await signInTo(page, side === "customer" ? "client" : "company_owner");
 
-  await page.goto("/cuenta/servicios/service-1");
-  const photoSection = page.locator("section", { has: page.getByRole("heading", { name: "Foto de entrega" }) });
-  await photoSection.getByRole("button", { name: "Ver foto de entrega" }).click();
+    await page.goto("/cuenta/servicios/service-1");
+    const photoSection = page.locator("section", { has: page.getByRole("heading", { name: "Foto de entrega", exact: true }) });
+    await photoSection.getByRole("button", { name: "Ver foto de entrega" }).click();
 
-  await expect(page.getByRole("img", { name: "Foto de entrega del servicio" })).toBeVisible();
-  await expect(photoSection.getByRole("button", { name: "Recargar" })).toBeVisible();
-});
+    await expect(page.getByRole("img", { name: "Foto de entrega del servicio" })).toBeVisible();
+    await expect(photoSection.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveAttribute("href", photoUrl);
+    await expect(photoSection.getByRole("button", { name: "Recargar" })).toBeVisible();
+  });
+}
 
 test("delivery photo that is not uploaded yet explains it and offers no image", async ({ page }) => {
   await mockServiceDetail(page, "customer", async (route) => route.fulfill({ json: serviceDetail({ deliveryPhotoAvailable: true }) }));
@@ -1662,7 +1667,7 @@ test("customer uploads, views and replaces the guía de despacho of a merchandis
       await route.fulfill({ json: { uploadedAt } });
       return;
     }
-    await route.fulfill({ json: { url: "https://storage.example.test/merchandise-documents/guia.pdf", expiresAt: inHours(1) } });
+    await route.fulfill({ json: { url: "https://storage.example.test/merchandise-documents/guia.pdf", kind: "pdf", expiresAt: inHours(1) } });
   });
   await page.context().route("https://storage.example.test/**", async (route) => route.fulfill({ contentType: "text/plain", body: "documento" }));
   await signInTo(page, "client");
@@ -1678,9 +1683,10 @@ test("customer uploads, views and replaces the guía de despacho of a merchandis
   expect(uploads[0].contentType).toContain("multipart/form-data");
   expect(uploads[0].body).toContain('name="document"; filename="guia.pdf"');
 
-  const popup = page.waitForEvent("popup");
   await panel.getByRole("button", { name: "Ver documento" }).click();
-  await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/guia.pdf")).resolves.toBeUndefined();
+  const documentUrl = "https://storage.example.test/merchandise-documents/guia.pdf";
+  await expect(panel.locator('iframe[title="Vista previa de la guía o factura"]')).toHaveAttribute("src", documentUrl);
+  await expect(panel.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveAttribute("href", documentUrl);
 
   await panel.getByLabel("Archivo de la guía de despacho o factura").setInputFiles({ name: "malo.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await expect(panel.getByRole("alert")).toHaveText("El documento debe ser un PDF, JPEG, PNG o WebP.");
@@ -1727,20 +1733,23 @@ test("provider sees the missing guía and the start action surfaces the backend 
   await expect(page.getByRole("alert").filter({ hasText: MISSING_DOCUMENT })).toBeVisible();
 });
 
-test("provider opens the customer's guía when it exists", async ({ page }) => {
+test("provider views the customer's guía inline when it exists", async ({ page }) => {
   await mockServiceDetail(page, "provider", async (route) => route.fulfill({ json: serviceDetail({
     status: "confirmed", viewerRole: "provider", canManage: false, completedAt: null, payoutDeadlineAt: null, canClaim: false, canConsent: false,
     serviceTypeName: "Transporte de mercadería", merchandiseDocumentRequired: true, merchandiseDocumentUploadedAt: "2026-11-30T15:00:00Z",
   }) }));
-  await page.route("**/api/provider/services/service-1/merchandise-document", async (route) =>
-    route.fulfill({ json: { url: "https://storage.example.test/merchandise-documents/factura.pdf", expiresAt: inHours(1) } }));
-  await page.context().route("https://storage.example.test/**", async (route) => route.fulfill({ contentType: "text/plain", body: "documento" }));
+  const documentUrl = "https://storage.example.test/merchandise-documents/factura.png";
+  await page.route("**/api/provider/services/service-1/merchandise-document", (route) =>
+    route.fulfill({ json: { url: documentUrl, kind: "image", expiresAt: inHours(1) } }));
+  await page.context().route(documentUrl, (route) =>
+    route.fulfill({ contentType: "image/png", body: Buffer.from(PNG_BASE64, "base64") }));
   await signInTo(page, "company_owner");
   await page.goto("/cuenta/servicios/service-1");
 
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("region", { name: "Guía de despacho o factura" }).getByRole("button", { name: "Ver guía o factura" }).click();
-  await expect((await popup).waitForURL("https://storage.example.test/merchandise-documents/factura.pdf")).resolves.toBeUndefined();
+  const panel = page.getByRole("region", { name: "Guía de despacho o factura" });
+  await panel.getByRole("button", { name: "Ver guía o factura" }).click();
+  await expect(panel.getByRole("img", { name: "Vista previa de la guía o factura" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Abrir en otra pestaña" })).toHaveAttribute("href", documentUrl);
 });
 
 test.describe("printable carta de porte signatures and verification", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { SignedDocument } from "@/components/shared/signed-document";
 import { useState } from "react";
 import type { DeliveryPhotoLink } from "@/lib/marketplace-api";
 import { formatServiceDateTime, serviceActionErrorMessage } from "@/lib/service-status";
@@ -7,8 +8,6 @@ import { formatServiceDateTime, serviceActionErrorMessage } from "@/lib/service-
 type Props = {
   onLoad: () => Promise<DeliveryPhotoLink>;
 };
-
-const LINK_EXPIRED_MESSAGE = "La foto ya no está disponible en este enlace. Vuelve a cargarla.";
 
 /**
  * Loads the delivery photo on demand. The signed URL expires quickly, so it is requested per view and never stored.
@@ -44,18 +43,13 @@ export function DeliveryPhoto({ onLoad }: Props) {
   }
 
   return (
-    <figure className="account-service-photo">
-      {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL; next/image would proxy and cache it */}
-      <img
-        alt="Foto de entrega del servicio"
-        className="account-service-photo-image"
-        onError={() => { setLink(null); setError(LINK_EXPIRED_MESSAGE); }}
-        src={link.url}
-      />
-      <figcaption className="account-service-hint">
+    <div className="account-service-photo">
+      <SignedDocument title="Foto de entrega del servicio" url={link.url} kind="image"
+        expiresAt={link.expiresAt} empty="Sin foto disponible." />
+      <p className="account-service-hint">
         Enlace válido hasta {formatServiceDateTime(link.expiresAt)}.{" "}
-        <button className="account-service-inline-action" onClick={() => void load()} type="button">Recargar</button>
-      </figcaption>
-    </figure>
+        <button className="account-service-inline-action" disabled={busy} onClick={() => void load()} type="button">Recargar</button>
+      </p>
+    </div>
   );
 }

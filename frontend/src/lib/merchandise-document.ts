@@ -7,7 +7,7 @@ const TYPES: readonly string[] = ["application/pdf", "image/jpeg", "image/png", 
 export const MERCHANDISE_MISSING_MESSAGE = "Falta la guía de despacho o factura de la mercadería.";
 
 export type MerchandiseDocumentSide = "customer" | "provider";
-export type MerchandiseDocumentLink = { url: string; expiresAt: string };
+export type MerchandiseDocumentLink = { url: string; expiresAt: string; kind: "pdf" | "image" };
 
 export function merchandiseDocumentRejection(document: Pick<File, "type" | "size">): string | null {
   if (!TYPES.includes(document.type)) return "El documento debe ser un PDF, JPEG, PNG o WebP.";

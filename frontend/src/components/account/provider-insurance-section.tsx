@@ -1,5 +1,6 @@
 "use client";
 
+import { SignedDocument } from "@/components/shared/signed-document";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -95,11 +96,14 @@ function PolicyCard({ policy, ownerId }: { policy: InsurancePolicy; ownerId: str
       </div>
       <p className="provider-tax-chip" data-status={chip.tone}>{chip.label}</p>
       <div>
-        {pdf.data
-          ? <a href={pdf.data.url} target="_blank" rel="noopener noreferrer">Abrir PDF</a>
-          : <button className="button button-secondary" type="button" disabled={pdf.isPending} onClick={() => pdf.mutate()}>Ver PDF</button>}
+        <button className="button button-secondary" type="button" disabled={pdf.isPending} onClick={() => pdf.mutate()}>
+          {pdf.data ? "Recargar PDF" : "Ver PDF"}
+        </button>
         {pdf.isError && <p className="marketplace-field-error" role="alert">{complianceErrorMessage(pdf.error)}</p>}
       </div>
+      {pdf.data && <div className="w-full">
+        <SignedDocument title="Póliza PDF" url={pdf.data.url} kind="pdf" expiresIn={pdf.data.expires_in} empty="Sin PDF disponible." />
+      </div>}
     </article>
   );
 }

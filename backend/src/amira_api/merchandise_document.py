@@ -7,7 +7,7 @@ service evidence bucket and the provider side only reads it through short-lived 
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile
@@ -40,6 +40,7 @@ class MerchandiseDocumentStatus(PublicResponse):
 class MerchandiseDocumentUrl(PublicResponse):
     url: str
     expires_at: datetime
+    kind: Literal["pdf", "image"]
 
 
 class _DocumentType(NamedTuple):
@@ -151,8 +152,12 @@ def signed_merchandise_document(
     if row is None or row[0] is None:
         raise HTTPException(404, NOT_FOUND_MESSAGE)
     # Storage is resolved only now, so a viewer who cannot see the document gets 404 even when storage is unconfigured.
+    key = row[0]
     try:
-        url = resolve_storage().create_signed_url(row[0], ttl)
+        url = resolve_storage().create_signed_url(key, ttl)
     except EvidenceStorageError as error:
         raise HTTPException(502, LINK_MESSAGE) from error
-    return MerchandiseDocumentUrl(url=url, expires_at=utc_now() + timedelta(seconds=ttl))
+    return MerchandiseDocumentUrl(
+        url=url, expires_at=utc_now() + timedelta(seconds=ttl),
+        kind="pdf" if key.endswith(".pdf") else "image",
+    )

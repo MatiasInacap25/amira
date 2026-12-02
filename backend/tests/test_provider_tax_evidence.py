@@ -132,7 +132,7 @@ def test_owner_can_sign_replace_and_remove_but_other_users_cannot(harness, db):
     first = profile.tax_evidence_key
     assert api.request("GET", LINK, as_auth_id=INDEPENDENT_AUTH).status_code == 404
     signed = api.request("GET", LINK, as_auth_id=OWNER_AUTH)
-    assert signed.json() == {"url": f"{SIGNED_BASE}/{first}?token=signed", "expires_in": 300}
+    assert signed.json() == {"url": f"{SIGNED_BASE}/{first}?token=signed", "expires_in": 300, "kind": "pdf"}
     assert signed.headers["cache-control"] == "no-store"
     assert storage.signed == [(first, 300)]
 
@@ -141,7 +141,9 @@ def test_owner_can_sign_replace_and_remove_but_other_users_cannot(harness, db):
     assert replacement.status_code == 201
     second = profile.tax_evidence_key
     assert second != first and storage.deleted == [first]
-    assert api.request("GET", LINK, as_auth_id=OWNER_AUTH).json()["expires_in"] == 48
+    replacement_link = api.request("GET", LINK, as_auth_id=OWNER_AUTH).json()
+    assert replacement_link["expires_in"] == 48
+    assert replacement_link["kind"] == "image"
     assert storage.signed[-1] == (second, 48)
 
     profile.tax_status = "rejected"
@@ -244,4 +246,4 @@ def test_activity_certificate_validation_ownership_and_replacement(harness, db):
     assert api.request("GET", f"{CERTIFICATE}/url", as_auth_id=INDEPENDENT_AUTH).status_code == 404
     signed = api.request("GET", f"{CERTIFICATE}/url", as_auth_id=OWNER_AUTH)
     assert signed.headers["cache-control"] == "no-store"
-    assert signed.json() == {"url": f"{SIGNED_BASE}/{second}?token=signed", "expires_in": 300}
+    assert signed.json() == {"url": f"{SIGNED_BASE}/{second}?token=signed", "expires_in": 300, "kind": "image"}

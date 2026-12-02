@@ -306,7 +306,7 @@ def get_tax_evidence_url(
     except EvidenceStorageError as error:
         raise HTTPException(502, "No pudimos crear el enlace del comprobante. Inténtalo nuevamente.") from error
     response.headers["Cache-Control"] = "no-store"
-    return TaxEvidenceUrl(url=url, expires_in=ttl)
+    return TaxEvidenceUrl(url=url, expires_in=ttl, kind="pdf" if key.endswith(".pdf") else "image")
 
 
 @router.get("/tax-data/activity-certificate/url", response_model=TaxEvidenceUrl)
@@ -315,15 +315,16 @@ def get_activity_certificate_url(
     response: Response,
 ) -> TaxEvidenceUrl:
     _, profile, _, _ = _owned_provider(session, current_user.id)
-    if not profile.activity_certificate_key:
+    key = profile.activity_certificate_key
+    if not key:
         raise HTTPException(404, "No se encontró el certificado.")
     ttl = settings.tax_evidence_url_ttl_seconds
     try:
-        url = resolve_storage().create_signed_url(profile.activity_certificate_key, ttl)
+        url = resolve_storage().create_signed_url(key, ttl)
     except EvidenceStorageError as error:
         raise HTTPException(502, "No pudimos crear el enlace del certificado. Inténtalo nuevamente.") from error
     response.headers["Cache-Control"] = "no-store"
-    return TaxEvidenceUrl(url=url, expires_in=ttl)
+    return TaxEvidenceUrl(url=url, expires_in=ttl, kind="pdf" if key.endswith(".pdf") else "image")
 
 
 @router.delete("/tax-data/evidence", response_model=ProviderTaxDataView)
