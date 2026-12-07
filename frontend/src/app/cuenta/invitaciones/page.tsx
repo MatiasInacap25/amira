@@ -8,6 +8,7 @@ import { acceptsAssuranceLevel } from "@/lib/auth/dev-mfa";
 import { normalizeRut } from "@/lib/validation/rut";
 import { maskRutWithCaret, restoreRutCaret } from "@/lib/validation/rut-caret";
 import { createClient } from "@/lib/supabase/client";
+import { maskEmail } from "@/lib/privacy/mask";
 
 type Invitation = { id: string; email: string; created_at: string; expires_at: string; status: "pending" | "expired" | "revoked" | "accepted" };
 
@@ -159,7 +160,7 @@ export default function CompanyInvitationsPage() {
           {invitationsLoaded && invitations.length === 0 && <p>No hay invitaciones todavía.</p>}
           {invitations.length > 0 && <ul>
             {invitations.map((invitation) => <li key={invitation.id}>
-              <strong className="invitation-email">{invitation.email}</strong> · {statusLabel(invitation.status)} · vence {new Date(invitation.expires_at).toLocaleDateString("es-CL")}
+              <strong className="invitation-email">{maskEmail(invitation.email)}</strong> · {statusLabel(invitation.status)} · vence {new Date(invitation.expires_at).toLocaleDateString("es-CL")}
               {invitation.status === "pending" && <>
                 <button className="auth-secondary-action" disabled={busy} onClick={() => void act(invitation, "reissue")} type="button">Generar nuevo link</button>
                 <button className="auth-secondary-action" disabled={busy} onClick={() => void act(invitation, "revoke")} type="button">Revocar</button>

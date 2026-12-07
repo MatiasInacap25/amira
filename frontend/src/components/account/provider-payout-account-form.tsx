@@ -14,6 +14,7 @@ import {
 import { payoutAccountErrorMessage, requestPayoutAccount, savePayoutAccount } from "@/lib/provider-payout-account-api";
 import { createClient } from "@/lib/supabase/client";
 import { maskRutInput, normalizeRut } from "@/lib/validation/rut";
+import { maskRut } from "@/lib/privacy/mask";
 
 type OwnerProps = { ownerId: string };
 const payoutQueryKey = (ownerId: string) => ["provider-payout-account", ownerId] as const;
@@ -76,7 +77,7 @@ function AccountLine({ account, title }: { account: PayoutAccount; title: string
     <div>
       <strong>{title}</strong>
       <p>
-        {account.bank} · {payoutAccountTypeLabel(account.account_type)} · {account.account_number_masked} · RUT {account.holder_rut}
+        {account.bank} · {payoutAccountTypeLabel(account.account_type)} · {account.account_number_masked} · RUT {maskRut(account.holder_rut)}
       </p>
     </div>
   );

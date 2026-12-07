@@ -13,6 +13,7 @@ import { MarketplaceFooter, MarketplaceHeader } from "@/components/marketplace/s
 import { accountApiFetch } from "@/lib/auth/account-api";
 import { accountAccessMessage, currentAccessToken, ProviderRequestAccessError } from "@/lib/provider-request-access";
 import { createClient } from "@/lib/supabase/client";
+import { maskEmail, maskRut } from "@/lib/privacy/mask";
 
 const SIGN_IN_HREF = `/login?next=${encodeURIComponent("/cuenta/perfil")}`;
 const MISSING_VALUE = "No registrado";
@@ -108,11 +109,11 @@ export default function ProfileSettingsPage() {
                 </div>
                 <div>
                   <dt>RUT</dt>
-                  <dd>{profileQuery.data.nationalId || MISSING_VALUE}</dd>
+                  <dd>{maskRut(profileQuery.data.nationalId) || MISSING_VALUE}</dd>
                 </div>
                 <div>
                   <dt>Correo</dt>
-                  <dd>{profileQuery.data.email || MISSING_VALUE}</dd>
+                  <dd>{maskEmail(profileQuery.data.email) || MISSING_VALUE}</dd>
                 </div>
                 <div>
                   <dt>Teléfono</dt>
