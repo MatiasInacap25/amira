@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import { useSignOut } from "@/components/marketplace/profile-menu";
 import { adminHref, adminNavigation } from "@/lib/admin/navigation";
+import { maskEmail } from "@/lib/privacy/mask";
 
 type SidebarProps = { email: string; counts?: Record<string, number> };
 
@@ -41,7 +42,7 @@ function SidebarContent({ email, counts = {}, onNavigate }: SidebarProps & { onN
         ))}
       </nav>
       <footer>
-        <p title={email}>{email}</p>
+        <p>{maskEmail(email)}</p>
         <button type="button" onClick={signOut} disabled={signingOut}><LogOut size={16} aria-hidden /> Cerrar sesión</button>
         {error && <p role="alert">{error}</p>}
       </footer>

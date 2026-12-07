@@ -1,3 +1,5 @@
+import { maskEmail, maskRut } from "../privacy/mask.ts";
+
 const money = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP" });
 const time = new Intl.DateTimeFormat("es-CL", {
   timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit",
@@ -20,7 +22,10 @@ export function adminDate(value: string | null | undefined) {
 
 export function adminRut(value: string | null | undefined) {
   if (!value) return "Sin dato";
-  const clean = value.replace(/[.\s-]/g, "").toUpperCase();
-  if (!/^\d{1,8}[\dK]$/.test(clean)) return value;
-  return `${clean.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${clean.at(-1)}`;
+  return maskRut(value);
+}
+
+export function adminEmail(value: string | null | undefined) {
+  if (!value) return "Sin dato";
+  return maskEmail(value);
 }

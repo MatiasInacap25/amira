@@ -2,7 +2,7 @@ import type { FilterField } from "@/components/admin/filters";
 
 export type AdminRow = { id: string; [key: string]: unknown };
 export type AdminPageData = { items: AdminRow[]; total: number; limit: number; offset: number };
-export type ResourceField = { key: string; label: string; format?: "date" | "money" | "rut" | "status" | "yesno" | "location"; sort?: string };
+export type ResourceField = { key: string; label: string; format?: "date" | "money" | "rut" | "email" | "status" | "yesno" | "location"; sort?: string };
 export type AdminResource = {
   title: string;
   description: string;
@@ -26,7 +26,7 @@ const dates = [{ key: "start", label: "Desde", type: "date" }, { key: "end", lab
 export const adminResources: Record<string, AdminResource> = {
   clientes: {
     title: "Clientes", description: "Consulta clientes y administra el acceso a sus cuentas.", path: "/api/admin/people/customers",
-    fields: [field("name", "Nombre completo"), field("national_id", "RUT", "rut"), field("email", "Correo"),
+    fields: [field("name", "Nombre completo"), field("national_id", "RUT", "rut"), field("email", "Correo", "email"),
       field("phone", "Teléfono"), field("created_at", "Fecha de registro", "date", "created_at"),
       field("services", "N° servicios"), field("paid", "Total pagado", "money", "paid"), status],
     filters: [state("blocked", "Bloqueado"), ...dates, options("has_claim", "Con reclamos", [["true", "Sí"], ["false", "No"]])],
@@ -35,7 +35,7 @@ export const adminResources: Record<string, AdminResource> = {
   proveedores: {
     title: "Proveedores", description: "Gestiona la publicación y el estado de los perfiles de transporte.", path: "/api/admin/people/providers",
     fields: [field("name", "Nombre / razón social"), field("kind", "Tipo", "status"), field("company_tax_id", "RUT empresa", "rut"),
-      field("owner", "Dueño"), field("owner_email", "Correo del dueño"), field("published", "Publicado", "yesno"),
+      field("owner", "Dueño"), field("owner_email", "Correo del dueño", "email"), field("published", "Publicado", "yesno"),
       field("tax_status", "Datos tributarios", "status"),
       field("drivers", "Conductores"), field("vehicles", "Vehículos"), field("services", "Servicios completados"), field("rating", "Calificación promedio"),
       field("commune_name", "Comuna", "location"), status],
@@ -46,14 +46,14 @@ export const adminResources: Record<string, AdminResource> = {
   },
   conductores: {
     title: "Conductores", description: "Consulta conductores, sus verificaciones y sus asignaciones.", path: "/api/admin/people/drivers",
-    fields: [field("name", "Nombre"), field("national_id", "RUT", "rut"), field("email", "Correo"), field("kind", "Tipo", "status"),
+    fields: [field("name", "Nombre"), field("national_id", "RUT", "rut"), field("email", "Correo", "email"), field("kind", "Tipo", "status"),
       field("provider", "Perfil / empresa"), field("verification", "Verificación", "status"), field("services", "Servicios asignados"), field("last_service", "Último servicio", "date"), status],
     filters: [options("kind", "Tipo", [["company", "De empresa"], ["independent", "Independiente"]]), providerFilter,
       options("verification", "Verificación", [["verified", "Verificado"], ["in_review", "En revisión"], ["rejected", "Rechazado"], ["missing", "Sin documento"]])],
   },
   invitaciones: {
     title: "Invitaciones", description: "Consulta y revoca invitaciones pendientes de conductores.", path: "/api/admin/people/invitations",
-    fields: [field("email", "Correo invitado"), field("provider", "Empresa"), field("created_at", "Enviada", "date", "created_at"),
+    fields: [field("email", "Correo invitado", "email"), field("provider", "Empresa"), field("created_at", "Enviada", "date", "created_at"),
       field("expires_at", "Expira", "date"), status, field("attempts", "Intentos")],
     filters: [options("status", "Estado", [["pending", "Pendiente"], ["accepted", "Aceptada"], ["expired", "Expirada"], ["revoked", "Revocada"]]), providerFilter],
   },

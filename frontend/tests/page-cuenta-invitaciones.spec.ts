@@ -207,11 +207,12 @@ test("each invitation shows its email, status and expiry, and only pending ones 
   await page.goto("/cuenta/invitaciones");
 
   const panel = page.getByRole("region", { name: "Invitar conductores" });
-  const pendingRow = panel.getByRole("listitem").filter({ hasText: "pendiente@example.test" });
-  const revokedRow = panel.getByRole("listitem").filter({ hasText: "revocada@example.test" });
+  const pendingRow = panel.getByRole("listitem").filter({ hasText: "p***e@example.test" });
+  const revokedRow = panel.getByRole("listitem").filter({ hasText: "r***a@example.test" });
   const expires = new Date(invitations[0].expires_at).toLocaleDateString("es-CL");
 
-  await expect(pendingRow.locator("strong")).toHaveText("pendiente@example.test");
+  await expect(pendingRow.locator("strong")).toHaveText("p***e@example.test");
+  await expect(panel.getByText("pendiente@example.test")).toHaveCount(0);
   await expect(pendingRow).toContainText(`· Pendiente · vence ${expires}`);
   await expect(pendingRow.getByRole("button", { name: "Generar nuevo link" })).toBeVisible();
   await expect(pendingRow.getByRole("button", { name: "Revocar" })).toBeVisible();
@@ -235,7 +236,7 @@ test("sending an invitation without a company tax ID posts only the email, then 
   await expect(panel.getByRole("button", { name: "Copiar link" })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Compartir por WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=.*invitacion%2Fconductor%23token%3Dtoken-/);
   await expect(panel.getByLabel("Correo de la persona invitada")).toHaveValue("");
-  await expect(panel.getByRole("listitem").filter({ hasText: "nuevo@example.test" })).toBeVisible();
+  await expect(panel.getByRole("listitem").filter({ hasText: "n***o@example.test" })).toBeVisible();
   expect(requests.filter((request) => request.method === "POST")).toEqual([
     { method: "POST", path: "/api/company/profiles/me/driver-invitations", body: { email: "nuevo@example.test" } },
   ]);
@@ -353,7 +354,7 @@ test("revoking a pending invitation sends a DELETE, shows the notice and refresh
   await page.goto("/cuenta/invitaciones");
 
   const panel = page.getByRole("region", { name: "Invitar conductores" });
-  const row = panel.getByRole("listitem").filter({ hasText: "revocar@example.test" });
+  const row = panel.getByRole("listitem").filter({ hasText: "r***r@example.test" });
   await row.getByRole("button", { name: "Revocar" }).click();
 
   await expect(panel.getByRole("status")).toHaveText("Invitación revocada.");
@@ -375,7 +376,7 @@ test("reissuing an invitation posts to its reissue route and shows that the prev
   await page.goto("/cuenta/invitaciones");
 
   const panel = page.getByRole("region", { name: "Invitar conductores" });
-  await panel.getByRole("listitem").filter({ hasText: "reenviar@example.test" }).getByRole("button", { name: "Generar nuevo link" }).click();
+  await panel.getByRole("listitem").filter({ hasText: "r***r@example.test" }).getByRole("button", { name: "Generar nuevo link" }).click();
 
   await expect(panel.getByRole("status")).toHaveText("Nuevo link generado; el anterior dejó de funcionar.");
   await expect(panel.getByLabel("Link de invitación")).toHaveValue("https://amira.example/invitacion/conductor#token=nuevo");
@@ -397,7 +398,7 @@ test("a failed revoke shows a safe error and leaves the invitation pending", asy
   await page.goto("/cuenta/invitaciones");
 
   const panel = page.getByRole("region", { name: "Invitar conductores" });
-  const row = panel.getByRole("listitem").filter({ hasText: "falla@example.test" });
+  const row = panel.getByRole("listitem").filter({ hasText: "f***a@example.test" });
   await row.getByRole("button", { name: "Revocar" }).click();
 
   await expect(panel.getByRole("alert")).toHaveText("No pudimos actualizar esta invitación.");
@@ -428,11 +429,11 @@ test("invitation statuses are shown in Spanish, and unknown values fall back to 
   await page.goto("/cuenta/invitaciones");
 
   const panel = page.getByRole("region", { name: "Invitar conductores" });
-  await expect(panel.getByRole("listitem").filter({ hasText: "p@example.test" })).toContainText("· Pendiente ·");
-  await expect(panel.getByRole("listitem").filter({ hasText: "r@example.test" })).toContainText("· Revocada ·");
-  await expect(panel.getByRole("listitem").filter({ hasText: "e@example.test" })).toContainText("· Expirada ·");
-  await expect(panel.getByRole("listitem").filter({ hasText: "a@example.test" })).toContainText("· Aceptada ·");
-  await expect(panel.getByRole("listitem").filter({ hasText: "u@example.test" })).toContainText("· paused ·");
+  await expect(panel.getByRole("listitem").filter({ hasText: "p***@example.test" })).toContainText("· Pendiente ·");
+  await expect(panel.getByRole("listitem").filter({ hasText: "r***@example.test" })).toContainText("· Revocada ·");
+  await expect(panel.getByRole("listitem").filter({ hasText: "e***@example.test" })).toContainText("· Expirada ·");
+  await expect(panel.getByRole("listitem").filter({ hasText: "a***@example.test" })).toContainText("· Aceptada ·");
+  await expect(panel.getByRole("listitem").filter({ hasText: "u***@example.test" })).toContainText("· paused ·");
 });
 
 // The list stays empty after a failed load, so the "no invitations" copy is shown next to the error.

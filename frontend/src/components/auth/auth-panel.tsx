@@ -1,5 +1,6 @@
 "use client";
 
+import { maskEmail } from "@/lib/privacy/mask";
 import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -569,7 +570,7 @@ export function AuthPanel({ mode, providerIntent = false, invitationIntent = fal
   const termsSatisfied = !needsAccountTerms || accountTermsAccepted;
   const title = step === "loading" ? "Cargando tu sesión" : step === "email-pending" ? "Confirma tu correo" : step === "enroll" ? "Verifica tu teléfono" : step === "verify" ? "Ingresa tu código SMS" : step === "account" ? "Completa tu cuenta" : step === "provider" ? "Tu perfil de prestador" : mode === "login" ? "Inicia sesión" : "Crea tu cuenta";
   const kicker = step === "account" ? (needsProviderStep ? "Paso 1 de 2" : "Último paso") : step === "provider" ? "Paso 2 de 2" : step === "verify" || step === "enroll" ? "Seguridad de la cuenta" : "";
-  const description = step === "account" ? (needsProviderStep ? "Primero tus datos personales; después, cómo te verán los clientes." : "Con estos datos creamos tu cuenta de Amira.") : step === "provider" ? "Así aparecerás cuando los clientes busquen transporte." : step === "email-pending" ? "Te enviaremos a este mismo flujo después de confirmar el correo." : step === "enroll" || step === "verify" ? `Cuenta: ${email || confirmedUser?.email || "correo confirmado"}` : mode === "login" ? "Usa el correo y la contraseña de tu cuenta." : "Regístrate con tu correo y confirma la dirección antes de completar tu perfil.";
+  const description = step === "account" ? (needsProviderStep ? "Primero tus datos personales; después, cómo te verán los clientes." : "Con estos datos creamos tu cuenta de Amira.") : step === "provider" ? "Así aparecerás cuando los clientes busquen transporte." : step === "email-pending" ? "Te enviaremos a este mismo flujo después de confirmar el correo." : step === "enroll" || step === "verify" ? `Cuenta: ${maskEmail(email || confirmedUser?.email) || "correo confirmado"}` : mode === "login" ? "Usa el correo y la contraseña de tu cuenta." : "Regístrate con tu correo y confirma la dirección antes de completar tu perfil.";
 
   return (
     <main className={`auth-shell lp-auth ${geist.variable}`}>

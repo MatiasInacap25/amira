@@ -112,7 +112,7 @@ test.describe("cuenta conductores", () => {
     const items = page.getByRole("list", { name: "Conductores enlazados" }).getByRole("listitem");
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText("Eli Rojas");
-    await expect(items.nth(0)).toContainText("eli@example.test");
+    await expect(items.nth(0)).toContainText("e***i@example.test");
     await expect(items.nth(0)).toContainText("+56912345678");
     await expect(items.nth(0)).toContainText("Verificado");
     await expect(items.nth(1)).toContainText("Pat Soto");

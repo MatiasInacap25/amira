@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { requestCompanyDrivers, type CompanyDriver } from "@/lib/shared-trip-api";
+import { maskEmail } from "@/lib/privacy/mask";
 
 const NOT_PROVIDED = "No indicado";
 const LOAD_ERROR = "No pudimos cargar los conductores.";
@@ -33,7 +34,7 @@ export function LinkedDriversList({ drivers }: { drivers: CompanyDriver[] }) {
             {driver.isOwner && <span className="linked-driver-tag">Dueño</span>}
           </p>
           <dl className="linked-driver-facts">
-            <div><dt>Correo</dt><dd>{driver.email}</dd></div>
+            <div><dt>Correo</dt><dd>{maskEmail(driver.email)}</dd></div>
             <div><dt>Teléfono</dt><dd>{driver.phone ?? NOT_PROVIDED}</dd></div>
             <div>
               <dt>Verificación</dt>
