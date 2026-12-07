@@ -310,7 +310,8 @@ test("provider details group localized fields, expose copy, and fit on a phone",
   const drawer = page.getByRole("dialog", { name: "Transportista de prueba" });
   await expect(drawer.getByText("Activo", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "Perfil", exact: true })).toBeVisible();
-  await expect.soft(drawer.getByText("dispatch_ops@example.test", { exact: true })).toBeVisible();
+  await expect.soft(drawer.getByText("d***s@example.test", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("dispatch_ops@example.test")).toHaveCount(0);
   await expect.soft(drawer.getByRole("region", { name: "Datos tributarios" }).getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
   const location = drawer.getByRole("region", { name: "Ubicación" });
   await expect(location).toContainText("Providencia, Región Metropolitana");
@@ -487,7 +488,8 @@ test("admin filters provider tax data and sends approval and rejection with a re
   const tax = drawer.getByRole("region", { name: "Datos tributarios" });
   await expect(tax.getByText("Transportes Tributarios SpA")).toBeVisible();
   await expect(tax.getByText("Pendiente", { exact: true })).toHaveClass("admin-status");
-  await expect(tax.getByText("76.111.222-3", { exact: true })).toBeVisible();
+  await expect(tax.getByText("**.***.222-3", { exact: true })).toBeVisible();
+  await expect(tax.getByText("76.111.222-3")).toHaveCount(0);
   await expect(tax.getByText("2021-06-01", { exact: true })).toBeVisible();
   await expect(tax.getByText("Declaración de habilitación de boleta electrónica", { exact: true })).toBeVisible();
   await expect(tax.getByText("Sí", { exact: true })).toHaveCount(2);
@@ -682,11 +684,12 @@ test("tax review filters providers, previews signed documents and records decisi
   await page.getByRole("button", { name: "Transportista tributario", exact: true }).click();
 
   const company = page.getByRole("dialog", { name: "Transportista tributario" });
-  for (const value of ["Empresa", "76.111.222-3", "Transportes Tributarios SpA", "492300", "Transporte de carga",
+  for (const value of ["Empresa", "**.***.222-3", "Transportes Tributarios SpA", "492300", "Transporte de carga",
     "Calle de prueba 10", "2021-06-01", "30-11-2026 09:00"]) {
     await expect(company.getByText(value, { exact: true })).toBeVisible();
   }
   await expect(company.getByTitle("Certificado de inicio de actividades")).toBeVisible();
+  await expect(company.getByText("76.111.222-3")).toHaveCount(0);
   const image = company.getByRole("img", { name: "Comprobante de boleta electrónica" });
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);

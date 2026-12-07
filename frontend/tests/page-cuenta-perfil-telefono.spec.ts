@@ -127,8 +127,10 @@ test("the profile shows the name, last name, RUT, email and phone, without the a
 
   await expect(field(page, "Nombre")).toHaveText("Camila");
   await expect(field(page, "Apellido")).toHaveText("Rojas");
-  await expect(field(page, "RUT")).toHaveText("12345678-5");
-  await expect(field(page, "Correo")).toHaveText("camila@example.test");
+  await expect(field(page, "RUT")).toHaveText("**.***.678-5");
+  await expect(field(page, "Correo")).toHaveText("c***a@example.test");
+  await expect(page.getByText("12345678-5")).toHaveCount(0);
+  await expect(page.getByText("camila@example.test")).toHaveCount(0);
   await expect(field(page, "Teléfono")).toContainText(OLD_PHONE);
   await expect(main(page).getByText("Tipo de cuenta")).toHaveCount(0);
   await expect(main(page).getByText("No registrado")).toHaveCount(0);

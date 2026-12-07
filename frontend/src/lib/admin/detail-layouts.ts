@@ -34,13 +34,13 @@ const tripSections = [
 
 export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLayout>> = {
   "/api/admin/people/customers": { title: "Cliente", sections: [
-    group("Datos personales", "name", "national_id", "created_at"), group("Contacto", "email", "phone"),
+    group("Datos personales", "name", field("national_id", "RUT", "rut"), "created_at"), group("Contacto", field("email", "Correo", "email"), "phone"),
     group("Actividad", "services", field("claims", "Reclamos")), group("Finanzas", "paid", money("refunded", "Total reembolsado")),
     list("Servicios por estado", "service_counts", status("status", "Estado"), field("count", "Cantidad")), recentServices,
   ] },
   "/api/admin/people/providers": { title: "Proveedor", sections: [
-    group("Perfil", "kind", "company_tax_id", "published", date("created_at", "Fecha de registro"), field("description", "Descripción")),
-    group("Contacto", "owner", "owner_email"), group("Ubicación", "commune_name"),
+    group("Perfil", "kind", field("company_tax_id", "RUT empresa", "rut"), "published", date("created_at", "Fecha de registro"), field("description", "Descripción")),
+    group("Contacto", "owner", field("owner_email", "Correo del dueño", "email")), group("Ubicación", "commune_name"),
     { ...nested("Datos tributarios", "tax_data",
       field("legal_name", "Razón social o nombre legal"), field("tax_id", "RUT tributario", "rut"),
       field("activity_code", "Código de giro"), field("activity_description", "Descripción del giro"),
@@ -66,15 +66,15 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
     list("Servicios ofrecidos", "service_types", link("id", "Tipo de servicio", "catalogos")),
   ] },
   "/api/admin/people/drivers": { title: "Conductor", sections: [
-    group("Datos personales", "name", "national_id", date("created_at", "Fecha de registro")),
-    group("Contacto", "email", field("phone", "Teléfono")), group("Perfil", "kind", provider, field("type_name", "Tipo de licencia")),
+    group("Datos personales", "name", field("national_id", "RUT", "rut"), date("created_at", "Fecha de registro")),
+    group("Contacto", field("email", "Correo", "email"), field("phone", "Teléfono")), group("Perfil", "kind", provider, field("type_name", "Tipo de licencia")),
     group("Actividad", "services", "last_service"), group("Documentos", "verification"),
     list("Historial de verificaciones", "verifications", link("id", "Verificación", "documentos"),
       status("status", "Estado"), date("created_at", "Fecha")),
     list("Asignaciones", "assignments", service, link("vehicle_id", "Vehículo", "vehiculos")),
   ] },
   "/api/admin/people/invitations": { title: "Invitación", sections: [
-    group("Invitación", "email", provider, "attempts"), group("Historial", "created_at", "expires_at",
+    group("Invitación", field("email", "Correo invitado", "email"), provider, "attempts"), group("Historial", "created_at", "expires_at",
       date("accepted_at", "Aceptada"), date("revoked_at", "Revocada")),
   ] },
   "/api/admin/people/vehicles": { title: "Vehículo", sections: [
@@ -91,14 +91,14 @@ export const adminDetailLayouts: Partial<Record<AdminResource["path"], DetailLay
     group("Revisión", date("reviewed_at", "Fecha de revisión"), field("rejection_reason", "Motivo de rechazo")),
   ] },
   "/api/admin/review/documents": { title: "Documento", sections: [
-    group("Documento", "driver", "national_id", "provider", "document_type", "created_at", "result"),
+    group("Documento", "driver", field("national_id", "RUT", "rut"), "provider", "document_type", "created_at", "result"),
     group("Revisión", "reviewer", "reviewed_at", field("review_reason", "Motivo de la revisión")),
     list("Anotaciones", "annotations", field("register", "Registro"), field("fines", "Multas")),
   ] },
   "/api/admin/review/bank-accounts": { title: "Cuenta bancaria", sections: [
     group("Cuenta bancaria", provider, "bank_name", status("account_type", "Tipo de cuenta"), "masked_number",
       field("payouts_enabled", "Desembolsos habilitados")),
-    group("Titularidad", "holder_rut", "profile_rut", "matches", "created_at"),
+    group("Titularidad", field("holder_rut", "RUT titular", "rut"), field("profile_rut", "RUT del perfil", "rut"), "matches", "created_at"),
   ] },
   "/api/admin/review/insurance-policies": { title: "Póliza de seguro", sections: [
     group("Póliza", provider, "insurer", "policy_number", status("coverage_type", "Cobertura"), money("insured_amount", "Monto asegurado"),

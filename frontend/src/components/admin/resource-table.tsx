@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { adminRequest, downloadAdminFile } from "@/lib/admin/client";
-import { adminDate, adminMoney, adminRut } from "@/lib/admin/formatters";
+import { adminDate, adminEmail, adminMoney, adminRut } from "@/lib/admin/formatters";
 import { writeFilters, type AdminFilters } from "@/lib/admin/query";
 import type { AdminPageData, AdminResource, AdminRow, ResourceField } from "@/lib/admin/resources";
 import { DataTable, type RowAction } from "./data-table";
@@ -41,6 +41,7 @@ function valueOf(value: unknown, field?: ResourceField) {
   if (field?.format === "date") return adminDate(String(value));
   if (field?.format === "money") return adminMoney(Number(value));
   if (field?.format === "rut") return adminRut(String(value));
+  if (field?.format === "email") return adminEmail(String(value));
   if (field?.key === "result" && typeof value === "string") return automaticResults[value] ?? value;
   if (field?.format === "status") return <StatusBadge status={String(value)} label={labels[String(value)]} />;
   if (field?.key === "is_exclusive") return value ? "Exclusivo" : "Compartido";
@@ -77,7 +78,7 @@ export function ResourceTable({ resource, data, filters, detail, detailId, live 
     const timer = window.setInterval(() => router.refresh(), 5000);
     return () => window.clearInterval(timer);
   }, [router, watching]);
-  const title = (row: AdminRow) => String(row.name ?? row.email ?? row.plate ?? row.driver ?? row.policy_number ?? row.id);
+  const title = (row: AdminRow) => String(row.name ?? (row.email ? adminEmail(String(row.email)) : null) ?? row.plate ?? row.driver ?? row.policy_number ?? row.id);
   const showDetail = (id?: string) => {
     const query = writeFilters(id ? { ...filters, detail: id } : filters).toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });

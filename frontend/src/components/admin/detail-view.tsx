@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { adminDate, adminRut } from "@/lib/admin/formatters";
+import { adminDate, adminEmail, adminRut } from "@/lib/admin/formatters";
 import { signedTaxEvidenceHref } from "@/lib/tax-evidence-link";
 import { formatClp } from "@/lib/chat-quotations";
 import type { AdminResource, AdminRow } from "@/lib/admin/resources";
@@ -75,6 +75,7 @@ function FormattedValue({ value, field, row }: { value: unknown; field: DetailFi
   if (field.format === "date") return <>{adminDate(String(value))}</>;
   if (field.format === "money") return <>{formatClp(Number(value))}</>;
   if (field.format === "rut") return <>{adminRut(String(value))}</>;
+  if (field.format === "email") return <>{adminEmail(String(value))}</>;
   if (field.format === "status") return <StatusBadge status={String(value)} label={localized(value)} />;
   if (field.format === "yesno" || typeof value === "boolean" || field.key === "is_exclusive") {
     return <>{field.key === "is_exclusive" ? value ? "Exclusivo" : "Compartido" : localized(value)}</>;

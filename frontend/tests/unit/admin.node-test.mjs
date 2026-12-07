@@ -3,10 +3,10 @@ import test from "node:test";
 import { adminDate, adminMoney, adminRut } from "../../src/lib/admin/formatters.ts";
 import { readFilters, writeFilters, updateFilter } from "../../src/lib/admin/query.ts";
 
-test("admin formats CLP, Santiago time and RUT", () => {
+test("admin formats CLP, Santiago time and masked RUT", () => {
   assert.equal(adminMoney(80000), "$80.000");
   assert.equal(adminDate("2026-11-24T13:15:00Z"), "24-11-2026 10:15");
-  assert.equal(adminRut("123456789"), "12.345.678-9");
+  assert.equal(adminRut("123456789"), "**.***.678-9");
 });
 
 test("admin shows date-only values as stored, without timezone shift or time", () => {
